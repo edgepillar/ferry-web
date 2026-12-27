@@ -55,8 +55,8 @@ both from one variable.
 
 GitHub Pages serves **one site per repository**, so the two cannot both be
 published there. `.github/workflows/deploy.yml` builds and smoke-tests both on
-every run, publishes production, and uploads the development build as a
-downloadable artefact. To publish the development one instead, run the workflow
+every run. A push to `master` publishes production and uploads the development
+build as a downloadable artifact. To publish the development one instead, run the workflow
 by hand from the Actions tab and set the `instance` input to `dev` — this
 **replaces the production site at the same URL**, so it is a deliberate act and
 never something a push does.
@@ -70,25 +70,20 @@ Its own repository, subdomain or host removes that. See [SECURITY.md](SECURITY.m
 
 ## GitHub Pages
 
-`.github/workflows/deploy.yml` does this on every push to `main`, and can be run
-by hand from the Actions tab.
+Pull requests targeting `master` run with read-only repository permissions.
+They run locked dependency installation, dependency audits, native and race
+tests, both vet targets, UI checks and both build and smoke suites. Pull requests
+and dispatches on other branches skip both uploads and the deployment job.
 
-One-time setup:
-
-1. **Settings → Pages → Source → GitHub Actions.** Not "Deploy from a branch" —
-   the workflow publishes an artifact rather than committing to `gh-pages`.
-2. Push to `main`. The workflow runs the Go tests, vets both build targets,
-   typechecks and lints the UI, builds, runs the smoke test **against the module
-   it is about to publish**, and then deploys.
+To publish with GitHub Pages, choose **Settings → Pages → Source → GitHub Actions**.
+A push to `master` publishes production. A manual dispatch on `master` can
+select either instance. Only the deployment job receives Pages and OIDC write
+permissions. Protect the `github-pages` environment and review changes to the
+workflow and dependency pins before merging.
 
 The site lands at `https://<user>.github.io/<repo>/`. No base-path configuration
 is needed: `base: './'` in the Vite config and hash routing mean the same build
 works under a repo subpath, at a domain root, or from a local folder.
-
-The workflow's push trigger is `main`. On a repository whose default branch is
-`master`, either rename the branch or add it to the `branches:` list — otherwise
-nothing publishes and the Actions tab shows no runs at all, which reads like a
-broken workflow rather than one that was never triggered.
 
 ### The one thing worth changing
 

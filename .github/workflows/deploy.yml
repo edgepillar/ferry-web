@@ -17,6 +17,8 @@ name: Build and deploy
 # Actions tab — see docs/DEPLOY.md.
 
 on:
+  pull_request:
+    branches: [master]
   push:
     branches: [master]
   # So a deploy can be re-run without an empty commit, and so the development
@@ -29,53 +31,72 @@ on:
         options: [prod, dev]
         default: prod
 
-# What Pages needs and nothing else. id-token is for the OIDC handshake
-# deploy-pages uses; there is no long-lived token anywhere.
+# Validation needs read access only. Only the deployment job can publish.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-# Never two deploys at once, and never cancel one that is already publishing —
-# an interrupted deploy can leave the site half-updated.
 concurrency:
-  group: pages
+  group: ${{ github.ref == 'refs/heads/master' && 'pages' || format('check-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
+      GOTOOLCHAIN: local
       # A push publishes production. Only a hand-run dispatch can say otherwise.
       PUBLISH: ${{ github.event.inputs.instance || 'prod' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           # wasm_exec.js is copied out of whichever Go is installed here and
           # must match the compiler that produced ferry.wasm beside it. Pinning
           # the toolchain pins both.
-          go-version: '1.27'
-          cache-dependency-path: wasm/go.sum
+          go-version: '1.27.5'
+          cache: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
+          node-version: '24.24.0'
+          package-manager-cache: false
 
-      # nom-ui is a GitHub dependency, and npm 12 refuses git specs unless told
-      # otherwise. Set as config so it applies to every npm invocation.
-      - name: Install dependencies
+      - name: Check dependency sources before installation
+        working-directory: ui
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const assert = require('node:assert/strict')
+          const packages = require('./package-lock.json').packages
+          const pin = '63f755a52cf6ee3665d3755755c506e3aa191bd4'
+          assert.equal(packages['node_modules/nom-ui'].resolved,
+            'git+ssh://git@github.com/digitalSloth/nom-ui.git#' + pin)
+          for (const [name, pkg] of Object.entries(packages)) {
+            if (!name || name === 'node_modules/nom-ui' || pkg.inBundle) continue
+            assert.ok(pkg.resolved?.startsWith('https://registry.npmjs.org/'), name)
+            assert.ok(pkg.integrity, name)
+          }
+          NODE
+
+      - name: Install locked dependencies
         working-directory: ui
         env:
           npm_config_allow_git: all
-        run: npm ci
+        run: |
+          git config --global url."https://github.com/".insteadOf ssh://git@github.com/
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --omit=dev
+          npm audit
 
-      - name: Go tests
+      - name: Go tests and race checks
         working-directory: wasm
-        run: go test ./...
+        run: |
+          go test -count=1 ./...
+          go test -race -count=1 ./...
+          go mod verify
 
       - name: Go vet, both targets
         working-directory: wasm
@@ -133,31 +154,41 @@ jobs:
           npm run build
           npm run smoke -- ../dist/ferry.wasm
 
+      - name: Verify tracked inputs are unchanged
+        run: git diff --exit-code --quiet
+
       # Downloadable rather than published: it is the build to serve locally
       # against a regtest node, and it should not sit on the origin that holds
       # anyone's mainnet swap keys.
-      - uses: actions/upload-artifact@v4
+      - if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ferry-dev
           path: dist-dev
           retention-days: 14
 
-      - name: Stage the instance being published
+      - if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
+        name: Stage the instance being published
         run: |
           echo "publishing the $PUBLISH instance"
           test -d "$([ "$PUBLISH" = dev ] && echo dist-dev || echo dist)"
           echo "SITE=$([ "$PUBLISH" = dev ] && echo dist-dev || echo dist)" >> "$GITHUB_ENV"
 
-      - uses: actions/upload-pages-artifact@v3
+      - if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: ${{ env.SITE }}
 
   deploy:
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
     needs: build
+    permissions:
+      pages: write
+      id-token: write
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
