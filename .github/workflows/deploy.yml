@@ -1,87 +1,93 @@
-name: Build and deploy
-
-# The whole deployment: compile Go to WebAssembly, bundle the site around it,
-# hand GitHub Pages a directory of static files. There is no server to
-# provision, no secret to rotate and nothing with state.
-#
-# Tests run first and a failure stops the deploy. The artefact this publishes
-# signs Bitcoin transactions, and the seam most likely to break is the one
-# between JavaScript and Go — which is what scripts/smoke.mjs exercises against
-# the binary being shipped.
-#
-# Both instances (see wasm/env.go) are built and smoke tested on every run,
-# because they differ by a linker flag whose failure mode is a build that works
-# perfectly while storing swaps under the wrong name. Only production is
-# published: Pages serves one site per repository. The development build is
-# uploaded as a downloadable artefact and can be published deliberately from the
-# Actions tab — see docs/DEPLOY.md.
+name: Validate Ferry dependency updates
+run-name: Ferry locked dependency validation
 
 on:
-  push:
-    branches: [master]
-  # So a deploy can be re-run without an empty commit, and so the development
-  # instance can be published on purpose — never something a push should do.
   workflow_dispatch:
-    inputs:
-      instance:
-        description: 'Which instance to publish to Pages'
-        type: choice
-        options: [prod, dev]
-        default: prod
 
-# What Pages needs and nothing else. id-token is for the OIDC handshake
-# deploy-pages uses; there is no long-lived token anywhere.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-# Never two deploys at once, and never cancel one that is already publishing —
-# an interrupted deploy can leave the site half-updated.
 concurrency:
-  group: pages
+  group: ferry-locked-dependencies
   cancel-in-progress: false
 
 jobs:
-  build:
+  validate:
+    name: Validate ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: master
+            source: 2290d2f9fd737adbac05b378b84fdd2094d21327
+            tree: d417c0b80323eee05d8189f0ed7d3e6959e85951
+            lock: 67a0cd2788975baaf4379213728e5f07fe28f3d6198a0479777dcebf42858bef
+          - target: v2
+            source: 8d7ea0c88e6d3d68a7a0a53b0964ccd4a393f315
+            tree: 7cd2f0e0e9624e63133057449fd740e31a9a6bcd
+            lock: 668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf
+          - target: transport
+            source: 3fc07cf927f8443bc158219cfdcb92e77ca2bd75
+            tree: 7761256261d95176b97a8700c700f0a91df4412c
+            lock: 668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf
     runs-on: ubuntu-latest
-    env:
-      # A push publishes production. Only a hand-run dispatch can say otherwise.
-      PUBLISH: ${{ github.event.inputs.instance || 'prod' }}
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - name: Check out the pinned dependency source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # wasm_exec.js is copied out of whichever Go is installed here and
-          # must match the compiler that produced ferry.wasm beside it. Pinning
-          # the toolchain pins both.
-          go-version: '1.27'
-          cache-dependency-path: wasm/go.sum
+          repository: edgepillar/ferry-web
+          ref: ${{ matrix.source }}
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - name: Verify source and lockfile pins
+        run: |
+          test "$(git rev-parse HEAD)" = ${{ matrix.source }}
+          test "$(git rev-parse HEAD^{tree})" = ${{ matrix.tree }}
+          echo "${{ matrix.lock }}  ui/package-lock.json" | sha256sum --check
+          git diff --check
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
+          go-version: "1.27.5"
+          cache: false
 
-      # nom-ui is a GitHub dependency, and npm 12 refuses git specs unless told
-      # otherwise. Set as config so it applies to every npm invocation.
-      - name: Install dependencies
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Record tool versions
+        run: |
+          go version
+          node --version
+          npm --version
+
+      - name: Fresh locked dependency installation
         working-directory: ui
         env:
           npm_config_allow_git: all
-        run: npm ci
+        run: |
+          git config --global url."https://github.com/".insteadOf ssh://git@github.com/
+          npm ci --no-audit --no-fund
 
-      - name: Go tests
-        working-directory: wasm
-        run: go test ./...
+      - name: Audit production and full dependency trees
+        working-directory: ui
+        run: |
+          npm audit --omit=dev
+          npm audit
 
-      - name: Go vet, both targets
+      - name: Go tests and race checks
         working-directory: wasm
-        # The browser target ships and the host target runs the tests. Code that
-        # compiles for one and not the other is a build-tag mistake, silent
-        # until someone deploys.
+        run: |
+          go test -count=1 ./...
+          go test -race -count=1 ./...
+          go mod verify
+
+      - name: Native and WASM vet
+        working-directory: wasm
         run: |
           go vet ./...
           GOOS=js GOARCH=wasm go vet ./...
@@ -92,35 +98,32 @@ jobs:
           npm run typecheck
           npm run lint
 
-      # The extension boundary, against a stub provider. No chain, no browser
-      # and no extension needed — which is why it can run here at all.
-      - name: Wallet provider checks
+      - name: Wallet provider fixtures
         working-directory: ui
         run: npm run wallet:provider
 
-      # The printed znn-cli commands, against the one gate the engine cannot
-      # enforce on a terminal: no create command is ever printed for the leg
-      # that answers the counterparty's Bitcoin funding, and no text from
-      # outside the page can escape a comment in the copied block.
-      - name: Printed command checks
+      - name: Solana provider and lint fixtures
+        if: matrix.target != 'master'
         working-directory: ui
-        run: npm run commands
+        run: |
+          npm run test:solana
+          npm run test:lint-config
 
-      # The board's date formatting is total: a timestamp a relay delivers is
-      # the signer's choice, and one outside what a Date can hold must print a
-      # dash rather than throw inside a shared render.
-      - name: Date formatting checks
+      - name: Relay and loader fixtures
+        if: matrix.target == 'transport'
         working-directory: ui
-        run: npm run dates
+        run: |
+          npm run relay:delivery
+          npm run loader:test
 
-      - name: Relay delivery checks
+      - name: Command, date and relay fixtures
+        if: matrix.target == 'master'
         working-directory: ui
-        run: npm run relay:delivery
+        run: |
+          npm run commands
+          npm run dates
+          npm run relay:delivery
 
-      # Development first, so the production build is what is left in
-      # ui/public/ferry.wasm and dist/ when this job ends. Each smoke run
-      # follows its own build and asserts the module reports the instance that
-      # build asked for, which catches a linker flag that did not take.
       - name: Build and smoke the development instance
         working-directory: ui
         run: |
@@ -133,31 +136,16 @@ jobs:
           npm run build
           npm run smoke -- ../dist/ferry.wasm
 
-      # Downloadable rather than published: it is the build to serve locally
-      # against a regtest node, and it should not sit on the origin that holds
-      # anyone's mainnet swap keys.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ferry-dev
-          path: dist-dev
-          retention-days: 14
-
-      - name: Stage the instance being published
+      - name: Transport fixtures on both builds
+        if: matrix.target == 'transport'
         run: |
-          echo "publishing the $PUBLISH instance"
-          test -d "$([ "$PUBLISH" = dev ] && echo dist-dev || echo dist)"
-          echo "SITE=$([ "$PUBLISH" = dev ] && echo dist-dev || echo dist)" >> "$GITHUB_ENV"
+          for dir in dist-dev dist
+          do
+            node scripts/http-limits.mjs "$dir/ferry.wasm"
+            node scripts/ws-limits.mjs "$dir/ferry.wasm"
+          done
 
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: ${{ env.SITE }}
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Check tracked inputs and record local build hashes
+        run: |
+          git diff --exit-code --quiet
+          sha256sum dist{,-dev}/{index.html,ferry.wasm,wasm_exec.js}
