@@ -119,7 +119,7 @@ def run_case(label, args, marker="all checks passed", limit=540):
         report("failed", label, p.returncode, "checks", checks, "failures", failures,
                "steps", raw.count("==="), "category", classify(raw[-2200:]))
         # Report line numbers in known source files without printing parameters.
-        for script, line in re.findall(r"/(ui-test|program-test|swap-test|timeout-test|smoke|check-programs)\.mjs:(\d+)", raw)[-4:]:
+        for script, line in re.findall(r"/(ui-test|program-test|swap-test|timeout-test|smoke|check-programs|identity)\.mjs:(\d+)", raw)[-4:]:
             report("source", script, int(line))
         if label.endswith("-plasma"):
             for index, state in enumerate(re.findall(r"(?m)^(ok  |FAIL) ", raw), 1):
@@ -212,6 +212,8 @@ def launch_validator():
     for name in ("ferry", "solzen"):
         program = ROOT / f"build-{name}_htlc/out/{name}_htlc.so"
         args.extend(["--bpf-program", PRIVATE / (name + ".json"), program])
+    if os.environ["LANE"] == "identity":
+        args.extend(["--account-dir", PRIVATE / "initial-accounts"])
     start("validator", args)
     wait_for(lambda: rpc(8899, "getHealth") == "ok" and rpc(8899, "getSlot") > 4, 120)
     report("solana-genesis", hashlib.sha256(rpc(8899, "getGenesisHash").encode()).hexdigest())
@@ -263,8 +265,16 @@ def qualify():
         """], cwd=UI, stdout=log, stderr=sp.STDOUT, check=True)
         target = WORK / "solzen/program/target/deploy" / "solzen_htlc-keypair.json"
         target.write_bytes((PRIVATE / "solzen.json").read_bytes())
+        if os.environ["LANE"] == "identity":
+            sp.run(["node", "identity.mjs", "prepare"], cwd=UI, stdout=log, stderr=sp.STDOUT, check=True)
         for cmd in (["node", "scripts/build-wasm.mjs"], ["node", "node_modules/vite/bin/vite.js", "build"]):
             sp.run(cmd, cwd=UI, stdout=log, stderr=sp.STDOUT, check=True)
+    if os.environ["LANE"] == "identity":
+        launch_validator()
+        for name in ("ferry", "solzen"):
+            run_case(name + "-identity", ["node", "identity.mjs", name], "identity checks complete", 180)
+        report("finished", "identity")
+        return
     launch_nodes()
     launch_validator()
     pricing(False)

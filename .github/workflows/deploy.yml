@@ -7,7 +7,7 @@ on:
       suite:
         description: Select the dependency checks to run
         type: choice
-        options: [all, programs, solzen, reproduce, isolated, browser, pricing, refund-sol, refund-znn, transition, browser-pow]
+        options: [all, programs, solzen, reproduce, isolated, identity, browser, pricing, refund-sol, refund-znn, transition, browser-pow]
         default: all
 
 permissions:
@@ -30,8 +30,8 @@ jobs:
             tree: 8006969c24a3959acc5ff248ada0dffe5e15983a
             lock: 2f3cda3f56f49d11caf853b03092174b3189597f79fc0290b1dd0dc0d6fd82a0
           - target: v2
-            source: 348432d48bdad8caf69dd625c8eab9a043a2464d
-            tree: 4b2fdd97a37ae09435746e5c66113c9dc93c465a
+            source: 8627162c92eae8118fac2de04d776eeea17b528b
+            tree: 6676415fd08296ef5c102678a226bf78359feab7
             lock: 668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -159,6 +159,21 @@ jobs:
         run: |
           git diff --exit-code --quiet
           sha256sum dist{,-dev}/{index.html,ferry.wasm,wasm_exec.js}
+          if [ "${{ matrix.target }}" = v2 ]; then
+            for dir in dist-dev dist
+            do
+              if grep -aqF 'vcs.revision=' "$dir/ferry.wasm"; then exit 1; fi
+              (cd "$dir" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$RUNNER_TEMP/$dir.before"
+            done
+            (cd ui && npm run build:dev && npm run build)
+            for dir in dist-dev dist
+            do
+              (cd "$dir" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$RUNNER_TEMP/$dir.after"
+              cmp "$RUNNER_TEMP/$dir.before" "$RUNNER_TEMP/$dir.after"
+            done
+            git diff --exit-code --quiet
+            echo "Current V2 application trees matched twice"
+          fi
 
   solzen:
     if: inputs.suite == 'all' || inputs.suite == 'solzen'
@@ -170,7 +185,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: 348432d48bdad8caf69dd625c8eab9a043a2464d
+          ref: 8627162c92eae8118fac2de04d776eeea17b528b
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -179,8 +194,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = 348432d48bdad8caf69dd625c8eab9a043a2464d
-          test "$(git rev-parse HEAD^{tree})" = 4b2fdd97a37ae09435746e5c66113c9dc93c465a
+          test "$(git rev-parse HEAD)" = 8627162c92eae8118fac2de04d776eeea17b528b
+          test "$(git rev-parse HEAD^{tree})" = 6676415fd08296ef5c102678a226bf78359feab7
           echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum --check
 
       - name: Set up Go
@@ -380,6 +395,23 @@ jobs:
           test "$(git rev-parse HEAD)" = 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
           test "$(git rev-parse HEAD^{tree})" = 9dac925c792502ca53eb2e1b57a132e42fe57e0e
           echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum -c -
+      - name: Read historical Solzen sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: edgepillar/ferry-web
+          ref: 348432d48bdad8caf69dd625c8eab9a043a2464d
+          path: historical
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /solzen/ui/
+            /solzen/wasm/
+      - name: Verify historical Solzen inputs
+        working-directory: historical
+        run: |
+          test "$(git rev-parse HEAD)" = 348432d48bdad8caf69dd625c8eab9a043a2464d
+          test "$(git rev-parse HEAD^{tree})" = 4b2fdd97a37ae09435746e5c66113c9dc93c465a
+          echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum -c -
       - name: Check both prior Solzen hashes and the unstamped build
         env:
           SOLZEN_PROGRAM: "11111111111111111111111111111111"
@@ -387,6 +419,12 @@ jobs:
         run: |
           set -euo pipefail
           test -z "${GOFLAGS:-}"
+          (cd historical && node solzen/ui/scripts/build-wasm.mjs --out-dir "$RUNNER_TEMP/historical")
+          node solzen/ui/scripts/build-wasm.mjs --out-dir "$RUNNER_TEMP/current"
+          for out in solzen.wasm wasm_exec.js
+          do
+            cmp "$RUNNER_TEMP/current/$out" "solzen/ui/dist/$out"
+          done
           for work in baseline probe
           do
             (
@@ -414,7 +452,7 @@ jobs:
               for out in solzen.wasm wasm_exec.js
               do
                 cmp "$RUNNER_TEMP/$work-pristine-clean/$out" "$RUNNER_TEMP/$work-clean/$out"
-                cmp "$RUNNER_TEMP/$work-clean/$out" "$GITHUB_WORKSPACE/solzen/ui/dist/$out"
+                cmp "$RUNNER_TEMP/$work-clean/$out" "$RUNNER_TEMP/historical/$out"
               done
               test "$(git status --porcelain)" = '?? prior-modules/'
               git diff --exit-code --quiet
@@ -438,7 +476,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: 348432d48bdad8caf69dd625c8eab9a043a2464d
+          ref: 8627162c92eae8118fac2de04d776eeea17b528b
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -449,8 +487,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = 348432d48bdad8caf69dd625c8eab9a043a2464d
-          test "$(git rev-parse HEAD^{tree})" = 4b2fdd97a37ae09435746e5c66113c9dc93c465a
+          test "$(git rev-parse HEAD)" = 8627162c92eae8118fac2de04d776eeea17b528b
+          test "$(git rev-parse HEAD^{tree})" = 6676415fd08296ef5c102678a226bf78359feab7
 
       - name: Test both programs with the host toolchain
         env:
@@ -661,12 +699,12 @@ jobs:
           echo "V2 output trees match without VCS stamping"
 
   isolated:
-    if: contains(fromJSON('["isolated","pricing","browser","refund-sol","refund-znn","transition","browser-pow"]'), inputs.suite)
+    if: contains(fromJSON('["isolated","identity","pricing","browser","refund-sol","refund-znn","transition","browser-pow"]'), inputs.suite)
     name: Isolated ${{ matrix.lane }}
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(inputs.suite == 'browser-pow' && '["browser-pow"]' || inputs.suite == 'transition' && '["transition"]' || inputs.suite == 'browser' && '["browser"]' || inputs.suite == 'pricing' && '["pricing"]' || inputs.suite == 'refund-sol' && '["refund-sol"]' || inputs.suite == 'refund-znn' && '["refund-znn"]' || '["pricing","browser","refund-sol","refund-znn","transition"]') }}
+        lane: ${{ fromJSON(inputs.suite == 'identity' && '["identity"]' || inputs.suite == 'browser-pow' && '["browser-pow"]' || inputs.suite == 'transition' && '["transition"]' || inputs.suite == 'browser' && '["browser"]' || inputs.suite == 'pricing' && '["pricing"]' || inputs.suite == 'refund-sol' && '["refund-sol"]' || inputs.suite == 'refund-znn' && '["refund-znn"]' || '["pricing","browser","refund-sol","refund-znn","transition"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -674,7 +712,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: edgepillar/ferry-web
-          ref: 348432d48bdad8caf69dd625c8eab9a043a2464d
+          ref: 8627162c92eae8118fac2de04d776eeea17b528b
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -684,6 +722,7 @@ jobs:
             /solzen/program/src/
             /solzen/ui/
             /solzen/wasm/
+            /wasm/
       - name: Read the matching Zenon devnet
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -702,8 +741,8 @@ jobs:
       - name: Verify all source pins
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 348432d48bdad8caf69dd625c8eab9a043a2464d
-          test "$(git rev-parse HEAD^{tree})" = 4b2fdd97a37ae09435746e5c66113c9dc93c465a
+          test "$(git rev-parse HEAD)" = 8627162c92eae8118fac2de04d776eeea17b528b
+          test "$(git rev-parse HEAD^{tree})" = 6676415fd08296ef5c102678a226bf78359feab7
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C node-source rev-parse HEAD)" = ccdbba5e6549245d142faa53acdb5248b87986e1
           test "$(git -C node-source rev-parse HEAD^{tree})" = 1e4257ee9446fc284174c0b7991a7ee71567a897
@@ -740,8 +779,22 @@ jobs:
           mkdir -p "$RUNNER_TEMP/isolated/fixture/solzen/bin"
           cp -R solzen/ui solzen/wasm "$RUNNER_TEMP/isolated/fixture/solzen/"
           (cd solzen/wasm && go test -count=1 ./cmd/powpaths && go vet ./cmd/powpaths)
-          (cd node-source && go build -trimpath -o "$RUNNER_TEMP/znnd" ./cmd/znnd && go mod verify && git diff --exit-code --quiet)
-          sha256sum "$RUNNER_TEMP/znnd"
+          if [ "${{ matrix.lane }}" = "identity" ]; then
+            cmp wasm/sol/program.go solzen/wasm/sol/program.go
+            cmp wasm/sol/program_test.go solzen/wasm/sol/program_test.go
+            for source in wasm solzen/wasm
+            do
+              (cd "$source" && test -z "$(gofmt -l sol/program*.go cmd/check-program/main.go)" &&
+                go test -count=1 -v -run '^TestProgram' ./sol)
+            done
+            (cd wasm && go build -o "$RUNNER_TEMP/ferry-check" ./cmd/check-program &&
+              GOOS=js GOARCH=wasm go build -trimpath -o "$RUNNER_TEMP/ferry.wasm" . && go mod verify)
+            (cd solzen/wasm && go build -o "$RUNNER_TEMP/solzen-check" ./cmd/check-program && go mod verify)
+            cp driver/.github/qualification/identity.mjs "$RUNNER_TEMP/isolated/fixture/solzen/ui/"
+          else
+            (cd node-source && go build -trimpath -o "$RUNNER_TEMP/znnd" ./cmd/znnd && go mod verify && git diff --exit-code --quiet)
+            sha256sum "$RUNNER_TEMP/znnd"
+          fi
           if [ "${{ matrix.lane }}" = "transition" ]; then
             cd "$RUNNER_TEMP/isolated/fixture/solzen/wasm"
             cp "$GITHUB_WORKSPACE/driver/.github/qualification/transition_test.go" .
@@ -752,9 +805,11 @@ jobs:
             go mod verify
             exit 0
           fi
+          if [ "${{ matrix.lane }}" != "identity" ]; then
           (cd "$RUNNER_TEMP/isolated/fixture/solzen/wasm" && go build -o ../bin/devnet-wallet ./cmd/devnet-wallet &&
             go build -o ../bin/solzen . && go build -o ../bin/powpaths ./cmd/powpaths &&
             GOOS=js GOARCH=wasm go build -trimpath -o "$RUNNER_TEMP/bridge.wasm" . && go mod verify)
+          fi
           (cd "$RUNNER_TEMP/isolated/fixture/solzen/ui" && npm ci --ignore-scripts --no-audit --no-fund)
           google-chrome --version
           cp driver/.github/qualification/check-programs.mjs "$RUNNER_TEMP/isolated/fixture/solzen/ui/"
