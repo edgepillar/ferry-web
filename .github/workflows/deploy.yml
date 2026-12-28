@@ -7,7 +7,7 @@ on:
       suite:
         description: Select the dependency checks to run
         type: choice
-        options: [all, programs, solzen, reproduce, isolated, browser, pricing, refund-sol, refund-znn, transition]
+        options: [all, programs, solzen, reproduce, isolated, browser, pricing, refund-sol, refund-znn, transition, browser-pow]
         default: all
 
 permissions:
@@ -661,12 +661,12 @@ jobs:
           echo "V2 output trees match without VCS stamping"
 
   isolated:
-    if: contains(fromJSON('["isolated","pricing","browser","refund-sol","refund-znn","transition"]'), inputs.suite)
+    if: contains(fromJSON('["isolated","pricing","browser","refund-sol","refund-znn","transition","browser-pow"]'), inputs.suite)
     name: Isolated ${{ matrix.lane }}
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(inputs.suite == 'transition' && '["transition"]' || inputs.suite == 'browser' && '["browser"]' || inputs.suite == 'pricing' && '["pricing"]' || inputs.suite == 'refund-sol' && '["refund-sol"]' || inputs.suite == 'refund-znn' && '["refund-znn"]' || '["pricing","browser","refund-sol","refund-znn","transition"]') }}
+        lane: ${{ fromJSON(inputs.suite == 'browser-pow' && '["browser-pow"]' || inputs.suite == 'transition' && '["transition"]' || inputs.suite == 'browser' && '["browser"]' || inputs.suite == 'pricing' && '["pricing"]' || inputs.suite == 'refund-sol' && '["refund-sol"]' || inputs.suite == 'refund-znn' && '["refund-znn"]' || '["pricing","browser","refund-sol","refund-znn","transition"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

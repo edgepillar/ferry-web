@@ -269,7 +269,7 @@ def qualify():
     launch_validator()
     pricing(False)
     lane = os.environ["LANE"]
-    require(lane in ("pricing", "browser", "refund-sol", "refund-znn"))
+    require(lane in ("pricing", "browser", "browser-pow", "refund-sol", "refund-znn"))
     if lane == "pricing":
         for name in ("ferry", "solzen"):
             target.write_bytes((PRIVATE / (name + ".json")).read_bytes())
@@ -282,11 +282,14 @@ def qualify():
         run_case("dynamic-plasma", ["node", "scripts/plasma-test.mjs"], "both paths behave as documented")
         for direction in ("sol2znn", "znn2sol"):
             run_case("swap-" + direction, ["node", "scripts/swap-test.mjs", direction], limit=720)
-    elif lane == "browser":
+    elif lane in ("browser", "browser-pow"):
         start("site", ["python3", "-m", "http.server", "5188", "--bind", "127.0.0.1"], UI / "dist")
         wait_for(lambda: urlopen("http://127.0.0.1:5188/", timeout=2).status == 200, 15)
-        for direction, options in (("sol2znn", []), ("znn2sol", ["--phantom"])):
-            run_case("browser-" + direction, ["node", "scripts/ui-test.mjs", direction, *options], limit=600)
+        if lane == "browser-pow":
+            run_case(lane, ["node", "scripts/ui-test.mjs", "sol2znn", "--pow"], limit=1200)
+        else:
+            for direction, options in (("sol2znn", []), ("znn2sol", ["--phantom"])):
+                run_case("browser-" + direction, ["node", "scripts/ui-test.mjs", direction, *options], limit=600)
     else:
         cases = ("abandon", "sol2znn") if lane == "refund-sol" else ("mismatch", "znn2sol")
         for mode in cases:
