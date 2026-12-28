@@ -30,8 +30,8 @@ jobs:
             tree: 29f8dd2683f18f4dda2f5c100aadf92a09ec6bac
             lock: 67a0cd2788975baaf4379213728e5f07fe28f3d6198a0479777dcebf42858bef
           - target: v2
-            source: e003078ae638c30511f3cc8eb16173fa754a48a1
-            tree: 7503b7bdb4f7267cb4fc83d9f7a2bb3fbd53fca0
+            source: 89e6507ad9eca2c3d8e700a09f512a384438ab23
+            tree: 8fefb40e8ecaca9e363793a26d11d0bc085c3ca4
             lock: 668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -169,7 +169,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: e003078ae638c30511f3cc8eb16173fa754a48a1
+          ref: 89e6507ad9eca2c3d8e700a09f512a384438ab23
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -178,8 +178,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = e003078ae638c30511f3cc8eb16173fa754a48a1
-          test "$(git rev-parse HEAD^{tree})" = 7503b7bdb4f7267cb4fc83d9f7a2bb3fbd53fca0
+          test "$(git rev-parse HEAD)" = 89e6507ad9eca2c3d8e700a09f512a384438ab23
+          test "$(git rev-parse HEAD^{tree})" = 8fefb40e8ecaca9e363793a26d11d0bc085c3ca4
           echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum --check
 
       - name: Set up Go
@@ -263,23 +263,26 @@ jobs:
             await page.setCacheEnabled(false)
             await page.setRequestInterception(true)
             const blocked = [], errors = []
-            let wasm = 0
-            page.on('pageerror', err => errors.push(err.name))
+            let wasm = 0, prefix = '/'
+            page.on('pageerror', err => { errors.push(err.name); console.log('Page error type', err.name) })
             page.on('request', async request => {
               const url = new URL(request.url())
               const local = url.origin === origin && request.method() === 'GET'
               if (local && url.pathname === '/favicon.ico') return request.respond({ status: 204 })
-              const path = url.pathname === '/' ? '/index.html' : url.pathname
-              const file = local && files.get(path)
+              const relative = url.pathname.startsWith(prefix) ? '/' + url.pathname.slice(prefix.length) : ''
+              const path = relative === '/' ? '/index.html' : relative
+              const file = local && relative && files.get(path)
               if (!file) {
                 blocked.push(request.resourceType())
+                console.log('Blocked request', request.resourceType(), local && path.endsWith('wasm_exec.js') ? 'unexpected shim location' : 'unknown resource')
                 return request.abort()
               }
               if (path === '/solzen.wasm') wasm++
               await request.respond({ status: 200, ...file })
             })
-            for (const step of ['open', 'reload']) {
-              if (step === 'open') await page.goto(origin, { waitUntil: 'domcontentloaded' })
+            for (const [step, suffix] of [['open', '/'], ['subdirectory', '/preview/'], ['reload', '/preview/']]) {
+              prefix = suffix
+              if (step !== 'reload') await page.goto(origin + suffix, { waitUntil: 'domcontentloaded' })
               else await page.reload({ waitUntil: 'domcontentloaded' })
               await page.waitForFunction(() => document.body.innerText.includes('Two contracts, one secret.'), { timeout: 20000 })
               assert.equal(await page.evaluate(() => globalThis.solzen?.build), 'offline')
@@ -287,7 +290,7 @@ jobs:
               assert.deepEqual(blocked, [])
               console.log('Solzen browser ' + step + ' passed')
             }
-            assert.equal(wasm, 2)
+            assert.equal(wasm, 3)
           } finally {
             await browser.close()
           }
@@ -303,7 +306,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: e003078ae638c30511f3cc8eb16173fa754a48a1
+          ref: 89e6507ad9eca2c3d8e700a09f512a384438ab23
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -314,8 +317,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = e003078ae638c30511f3cc8eb16173fa754a48a1
-          test "$(git rev-parse HEAD^{tree})" = 7503b7bdb4f7267cb4fc83d9f7a2bb3fbd53fca0
+          test "$(git rev-parse HEAD)" = 89e6507ad9eca2c3d8e700a09f512a384438ab23
+          test "$(git rev-parse HEAD^{tree})" = 8fefb40e8ecaca9e363793a26d11d0bc085c3ca4
 
       - name: Test both programs with the host toolchain
         env:
