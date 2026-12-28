@@ -7,14 +7,14 @@ on:
       suite:
         description: Select the dependency checks to run
         type: choice
-        options: [all, programs, solzen, reproduce, isolated]
+        options: [all, programs, solzen, reproduce, isolated, browser, pricing, refund-sol, refund-znn]
         default: all
 
 permissions:
   contents: read
 
 concurrency:
-  group: ferry-locked-dependencies
+  group: ferry-locked-dependencies-${{ inputs.suite }}
   cancel-in-progress: false
 
 jobs:
@@ -579,12 +579,12 @@ jobs:
           echo "V2 output trees match without VCS stamping"
 
   isolated:
-    if: inputs.suite == 'isolated'
+    if: contains(fromJSON('["isolated","pricing","browser","refund-sol","refund-znn"]'), inputs.suite)
     name: Isolated ${{ matrix.lane }}
     strategy:
       fail-fast: false
       matrix:
-        lane: [pricing, browser, refund-sol, refund-znn]
+        lane: ${{ fromJSON(inputs.suite == 'browser' && '["browser"]' || inputs.suite == 'pricing' && '["pricing"]' || inputs.suite == 'refund-sol' && '["refund-sol"]' || inputs.suite == 'refund-znn' && '["refund-znn"]' || '["pricing","browser","refund-sol","refund-znn"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

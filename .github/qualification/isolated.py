@@ -32,8 +32,9 @@ def require(condition):
         raise ValueError("precondition")
 
 
-def rpc(port, method, params=()):
-    url = f"http://127.0.0.1:{port}/"
+def rpc(port, method, params=(), role="rpc"):
+    host = "127.0.0.1" if role == "rpc" else f"172.30.0.{ROLES[role]}"
+    url = f"http://{host}:{port}/"
     body = json.dumps(dict(jsonrpc="2.0", id=1, method=method, params=params)).encode()
     req = Request(url, data=body, headers={"Content-Type": "application/json"})
     with urlopen(req, timeout=4) as response:
@@ -154,8 +155,8 @@ def launch_nodes():
     report("launched", len(ROLES), "zenon-nodes")
 
 
-def tip():
-    block = rpc(35997, "ledger.getFrontierMomentum")
+def tip(role="rpc"):
+    block = rpc(35997, "ledger.getFrontierMomentum", role=role)
     require(block["chainIdentifier"] == 69)
     return block
 
@@ -163,10 +164,26 @@ def tip():
 def pricing(dynamic):
     global STAGE
     STAGE = "dynamic" if dynamic else "classic"
+    since = time.monotonic()
+    next_report = since
+
     def ready():
+        nonlocal next_report
+        now = time.monotonic()
+        if now >= next_report:
+            heights = []
+            for role in ROLES:
+                try:
+                    height = int(tip(role)["height"])
+                except (OSError, KeyError, ValueError, TypeError):
+                    height = -1
+                heights.append(f"{role}={height}")
+            report("progress", STAGE, "seconds", int(now - since), *heights)
+            next_report = now + 60
         block = tip()
         return block if block["height"] >= (32 if dynamic else 3) else None
-    block = wait_for(ready, 430 if dynamic else 160)
+
+    block = wait_for(ready, 700 if dynamic else 420)
     require((block["version"] >= 2) == dynamic)
     if dynamic:
         require(min(block["nextFusionPrice"], block["nextWorkPrice"]) >= 1000)
