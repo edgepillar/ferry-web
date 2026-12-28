@@ -245,7 +245,7 @@ zero difficulty it uses the total `requiredFusedPlasma`, falling back to
 uses only `availablePlasma` alongside the quoted difficulty. Actual costs
 can vary with network pricing.
 
-Measured on the devnet, at roughly 1.0M hashes/sec in Go on a desktop —
+Before dynamic pricing, measured at roughly 1.0M hashes/sec in Go on a desktop —
 call it half that in a browser:
 
 | Block | Difficulty | Work |
@@ -384,9 +384,10 @@ below them needs both up. What each one is for:
   ready, `znn.act znn.create` is refused by the engine as well as by the page, and
   the money already moved to the swap address sweeps back. Every other test in
   this list avoids that branch by being honest.
-- **`plasma:test`** walks the boundary between the two ways a Zenon block is paid
-  for, on one throwaway address, in about a minute: the node prices an `htlc.Unlock`
-  from a bare address at 110,250,000 difficulty, refuses a block that claims fused
+- **`plasma:test`** checks both payment paths on a throwaway devnet address.
+  It checks an unfused `htlc.Unlock` against the frontier prices. A 132-byte
+  call costs 110,250,000 difficulty before dynamic pricing and 123,306,000
+  at the dynamic price floor. The node refuses a block that claims fused
   plasma the account does not have, and then — after 60 QSR is fused — prices the
   same call at zero and publishes it unmined. It is the cheap standing check behind
   `ui:test --pow`, which proves the same thing end to end but spends most of nine

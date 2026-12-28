@@ -59,7 +59,10 @@ func main() {
 	}
 	fmt.Printf("fresh address %s\n\n", key.Address)
 
-	unlockProbe, _ := znn.PackUnlock(zt.Hash{}, make([]byte, znn.PreimageSize))
+	unlockProbe, err := znn.PackUnlock(zt.Hash{}, make([]byte, znn.PreimageSize))
+	if err != nil {
+		die(err)
+	}
 	cost := func() *znn.RequiredPoW {
 		req, err := c.RequiredPoWFor(ctx, key.Address, znn.BlockTypeUserSend, &znn.HtlcContract, unlockProbe)
 		if err != nil {
@@ -84,14 +87,21 @@ func main() {
 		}
 	}
 	check("both give the same difficulty for all five actions", agree,
-		strings.Join(append(disagreed, "receive/sweep 31.5M, create 78.75M, unlock/reclaim 110.25M"), "; "))
+		strings.Join(disagreed, "; "))
 
 	// 1. The PoW path.
 	fmt.Println("\n=== 1. unfused: what does the node charge for an htlc.Unlock?")
-	before := cost()
+	before, prices, err := stableQuote(ctx, *url, cost)
+	if err != nil {
+		die(err)
+	}
+	expected, err := unlockCost(prices, len(unlockProbe))
+	if err != nil {
+		die(err)
+	}
 	check("the node prices the unlock at full difficulty",
-		before.RequiredDifficulty == 110_250_000 && before.AvailablePlasma == 0,
-		fmt.Sprintf("available=%d base=%d difficulty=%d", before.AvailablePlasma, before.BasePlasma, before.RequiredDifficulty))
+		*before == expected,
+		fmt.Sprintf("available=%d base=%d target=%d difficulty=%d", before.AvailablePlasma, before.BasePlasma, before.RequiredFusedPlasma, before.RequiredDifficulty))
 
 	// 2. The rule between the two paths: claiming plasma you do not have.
 	fmt.Println("\n=== 2. unfused: a block that claims fused plasma it does not have")
@@ -109,7 +119,8 @@ func main() {
 	forged.FusedPlasma = sendBase.BasePlasma // a lie: the account has none
 	forged.Sign(key)
 	perr := c.Publish(ctx, forged)
-	check("the chain refuses it", perr != nil, describe(perr))
+	_, refused := perr.(*znn.NodeError)
+	check("the chain refuses it", refused, describe(perr))
 
 	// 3. Fuse.
 	fmt.Printf("\n=== 3. fusing %s QSR to it\n", *qsr)
@@ -132,7 +143,7 @@ func main() {
 	// 4. The plasma path.
 	fmt.Println("\n=== 4. fused: the same question again")
 	check("the node now prices the same unlock at zero, and says why",
-		after.RequiredDifficulty == 0 && after.AvailablePlasma >= after.BasePlasma,
+		after.RequiredDifficulty == 0 && after.AvailablePlasma >= after.RequiredFusedPlasma,
 		fmt.Sprintf("available=%d base=%d difficulty=%d", after.AvailablePlasma, after.BasePlasma, after.RequiredDifficulty))
 
 	// 5. Publishing on the plasma path, honestly this time.
@@ -160,7 +171,7 @@ func main() {
 	}
 	found := false
 	for i := 0; i < 30; i++ {
-		if err := rpc(ctx, *url, &landed, "ledger.getAccountBlockByHash", hash.String()); err == nil && landed.Hash != "" {
+		if err := rpc(ctx, *url, &landed, "ledger.getAccountBlockByHash", hash.String()); err == nil && landed.Hash == hash.String() {
 			found = true
 			break
 		}
@@ -170,7 +181,8 @@ func main() {
 		check("the chain recorded the block", false, "not found")
 	} else {
 		check("the chain recorded it as paid with plasma, not work",
-			landed.Difficulty == 0 && landed.FusedPlasma >= landed.BasePlasma,
+			landed.Difficulty == 0 && landed.FusedPlasma == op2.Block.FusedPlasma &&
+				landed.BasePlasma > 0 && landed.FusedPlasma >= landed.BasePlasma,
 			fmt.Sprintf("difficulty=%d fusedPlasma=%d basePlasma=%d", landed.Difficulty, landed.FusedPlasma, landed.BasePlasma))
 	}
 
