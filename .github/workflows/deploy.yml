@@ -7,7 +7,7 @@ on:
       suite:
         description: Select the dependency checks to run
         type: choice
-        options: [all, programs, solzen]
+        options: [all, programs, solzen, reproduce]
         default: all
 
 permissions:
@@ -161,7 +161,7 @@ jobs:
           sha256sum dist{,-dev}/{index.html,ferry.wasm,wasm_exec.js}
 
   solzen:
-    if: inputs.suite != 'programs'
+    if: inputs.suite == 'all' || inputs.suite == 'solzen'
     name: Solzen UI and WASM
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -347,7 +347,7 @@ jobs:
           JS
 
   programs:
-    if: inputs.suite != 'solzen'
+    if: inputs.suite == 'all' || inputs.suite == 'programs'
     name: Solana host and SBF builds
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -431,3 +431,129 @@ jobs:
             cmp "$input/Cargo.lock" "$work/Cargo.lock"
           done
           git diff --exit-code --quiet
+
+  reproduce:
+    if: inputs.suite == 'reproduce'
+    name: Compare pinned V2 builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Read one V2 tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: edgepillar/ferry-web
+          ref: aa781f5159524f838e6279a2d872fcf890566de4
+          persist-credentials: false
+          path: one
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/solzen/
+            !/program/
+      - name: Verify one source
+        working-directory: one
+        run: |
+          test "$(git rev-parse HEAD)" = aa781f5159524f838e6279a2d872fcf890566de4
+          test "$(git rev-parse HEAD^{tree})" = c99eed38dc38cf92b46a170ee791a756ad030116
+          echo "668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf  ui/package-lock.json" | sha256sum -c -
+      - name: Read two V2 tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: edgepillar/ferry-web
+          ref: b9be351639fd28f80a758609355a5627d5aaa3ce
+          persist-credentials: false
+          path: two
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/solzen/
+            !/program/
+      - name: Verify two source
+        working-directory: two
+        run: |
+          test "$(git rev-parse HEAD)" = b9be351639fd28f80a758609355a5627d5aaa3ce
+          test "$(git rev-parse HEAD^{tree})" = d91cd321a7ecfdaeb5828235d02f9e1c3f58e689
+          echo "668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf  ui/package-lock.json" | sha256sum -c -
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Record tool versions
+        run: |
+          go version
+          node --version
+          npm --version
+
+      - name: Rebuild both original commits with and without Go revision data
+        env:
+          npm_config_allow_git: all
+        run: |
+          set -euo pipefail
+          git config --global url."https://github.com/".insteadOf ssh://git@github.com/
+          test -z "${GOFLAGS:-}"
+          for work in one two
+          do
+            (
+              cd "$work"
+              git ls-files -s -- . ':!scripts/build.mjs' ':!solzen' ':!program' > "$RUNNER_TEMP/$work.sources"
+              cd ui
+              npm ci --ignore-scripts --no-audit --no-fund
+            )
+            cmp "$RUNNER_TEMP/one.sources" "$RUNNER_TEMP/$work.sources"
+          done
+          cmp one/scripts/build.mjs two/scripts/build.mjs
+          build_both() {
+            (
+              cd "$1"
+              test -z "$(git status --porcelain)"
+              node scripts/build.mjs --dev
+              node scripts/build.mjs
+              test -z "$(git status --porcelain)"
+              test "$(sha256sum dist/ferry.wasm | cut -d' ' -f1)" != "$(sha256sum dist-dev/ferry.wasm | cut -d' ' -f1)"
+            )
+          }
+          for work in one two
+          do
+            build_both "$work"
+            rev="$(git -C "$work" rev-parse HEAD)"
+            for mode in dist-dev dist
+            do
+              grep -aqF "vcs.revision=$rev" "$work/$mode/ferry.wasm"
+              grep -aoE 'vcs[.](revision=[0-9a-f]{40}|time=[0-9T:Z-]+|modified=(true|false))' "$work/$mode/ferry.wasm" | sort -u
+            done
+          done
+          sha256sum --check <<'ORIGINAL'
+          6f6fbd735a1c463661844b795c12a59236cdd45dd1f7d1ee2766bcef780e26e3  one/dist/index.html
+          7e95ee81e91ce0fc34020768fbbeb70205132a3117d0d951b58a06e07e1ded86  one/dist/ferry.wasm
+          0c949f4996f9a89698e4b5c586de32249c3b69b7baadb64d220073cc04acba14  one/dist/wasm_exec.js
+          01025fe2a5b6fe10d77f060bd9f833c1428ad2cd2474e7d2dcf4cd3bfe0dfdb4  one/dist-dev/index.html
+          77d33eb6c5b89d65b78d3d9f4fabb1a812a3a5e9578142c49e269448b7ce2015  one/dist-dev/ferry.wasm
+          0c949f4996f9a89698e4b5c586de32249c3b69b7baadb64d220073cc04acba14  one/dist-dev/wasm_exec.js
+          0851f6a97b6d7d7247f9a21f049c905111a8151c4c8e4da5c9386453a2d2c88f  two/dist/index.html
+          4023f74cc5060e2ef6a37dff5a1cacea9932c802c6d221904bc16edbdbb3ed88  two/dist/ferry.wasm
+          0c949f4996f9a89698e4b5c586de32249c3b69b7baadb64d220073cc04acba14  two/dist/wasm_exec.js
+          4ee21952e13388cca1b1f202b20f7d4ab3921130acf0d7f98e333cbc417b2ada  two/dist-dev/index.html
+          38b9450c290c97305338c3639068b06e149881ad8ce8f951d8079d5296865df6  two/dist-dev/ferry.wasm
+          0c949f4996f9a89698e4b5c586de32249c3b69b7baadb64d220073cc04acba14  two/dist-dev/wasm_exec.js
+          ORIGINAL
+          echo "Historical V2 hashes reproduced"
+          for work in one two
+          do
+            GOFLAGS=-buildvcs=false build_both "$work"
+          done
+          for mode in dist-dev dist
+          do
+            diff -qr "one/$mode" "two/$mode"
+            if grep -aqF 'vcs.revision=' "one/$mode/ferry.wasm"; then exit 1; fi
+            (cd one && sha256sum "$mode"/{ferry.wasm,index.html,wasm_exec.js})
+            (cd one && find "$mode" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
+          done
+          echo "V2 output trees match without VCS stamping"
