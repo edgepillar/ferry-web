@@ -211,6 +211,28 @@ def launch_validator():
     report("solana-genesis", hashlib.sha256(rpc(8899, "getGenesisHash").encode()).hexdigest())
 
 
+def transition():
+    global STAGE
+    launch_nodes()
+    pricing(False)
+    STAGE = "transition"
+    folder = WORK / "solzen/bin"
+    with (PRIVATE / "transition.log").open("xb") as stream:
+        p = sp.run(["./transition", "-test.run=^TestQuoteTransition$", "-test.v", "-test.timeout=15m"],
+                   cwd=folder, stdout=stream, stderr=sp.STDOUT, timeout=920)
+    raw = (PRIVATE / "transition.log").read_text(errors="replace")
+    events = re.findall(r"(?:preview|prepared) work=\d+(?: fused=\d+)?", raw)
+    for event in events:
+        report("quote", event)
+    if p.returncode:
+        for line in re.findall(r"transition_test\.go:(\d+):", raw)[-2:]:
+            report("transition-line", int(line))
+    require(p.returncode == 0 and "--- PASS: TestQuoteTransition" in raw and len(events) == 5)
+    pricing(True)
+    require(all(p.poll() is None for p in PROCESSES.values()))
+    report("finished", "transition", "height", tip()["height"])
+
+
 def qualify():
     global STAGE
     require(__debug__ and os.geteuid() != 0 and not os.environ.get("HTTP_PROXY"))
@@ -218,6 +240,8 @@ def qualify():
     for family in ("-4", "-6"):
         require(not sp.check_output(["ip", family, "route", "show", "default"]))
     report("isolated", "loopback-only")
+    if os.environ["LANE"] == "transition":
+        return transition()
     require(not (WORK / "solzen/program/target").exists())
     (WORK / "solzen/program/target/deploy").mkdir(parents=True)
     (WORK / "solzen/docs").mkdir()

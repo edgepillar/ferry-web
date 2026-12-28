@@ -7,7 +7,7 @@ on:
       suite:
         description: Select the dependency checks to run
         type: choice
-        options: [all, programs, solzen, reproduce, isolated, browser, pricing, refund-sol, refund-znn]
+        options: [all, programs, solzen, reproduce, isolated, browser, pricing, refund-sol, refund-znn, transition]
         default: all
 
 permissions:
@@ -579,12 +579,12 @@ jobs:
           echo "V2 output trees match without VCS stamping"
 
   isolated:
-    if: contains(fromJSON('["isolated","pricing","browser","refund-sol","refund-znn"]'), inputs.suite)
+    if: contains(fromJSON('["isolated","pricing","browser","refund-sol","refund-znn","transition"]'), inputs.suite)
     name: Isolated ${{ matrix.lane }}
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(inputs.suite == 'browser' && '["browser"]' || inputs.suite == 'pricing' && '["pricing"]' || inputs.suite == 'refund-sol' && '["refund-sol"]' || inputs.suite == 'refund-znn' && '["refund-znn"]' || '["pricing","browser","refund-sol","refund-znn"]') }}
+        lane: ${{ fromJSON(inputs.suite == 'transition' && '["transition"]' || inputs.suite == 'browser' && '["browser"]' || inputs.suite == 'pricing' && '["pricing"]' || inputs.suite == 'refund-sol' && '["refund-sol"]' || inputs.suite == 'refund-znn' && '["refund-znn"]' || '["pricing","browser","refund-sol","refund-znn","transition"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -660,6 +660,16 @@ jobs:
           (cd solzen/wasm && go test -count=1 ./cmd/powpaths && go vet ./cmd/powpaths)
           (cd node-source && go build -trimpath -o "$RUNNER_TEMP/znnd" ./cmd/znnd && go mod verify && git diff --exit-code --quiet)
           sha256sum "$RUNNER_TEMP/znnd"
+          if [ "${{ matrix.lane }}" = "transition" ]; then
+            cd "$RUNNER_TEMP/isolated/fixture/solzen/wasm"
+            cp "$GITHUB_WORKSPACE/driver/.github/qualification/transition_test.go" .
+            test -z "$(gofmt -l transition_test.go)"
+            go build -o ../bin/devnet-wallet ./cmd/devnet-wallet
+            go test -c -o ../bin/transition .
+            go vet .
+            go mod verify
+            exit 0
+          fi
           (cd "$RUNNER_TEMP/isolated/fixture/solzen/wasm" && go build -o ../bin/devnet-wallet ./cmd/devnet-wallet &&
             go build -o ../bin/solzen . && go build -o ../bin/powpaths ./cmd/powpaths &&
             GOOS=js GOARCH=wasm go build -trimpath -o "$RUNNER_TEMP/bridge.wasm" . && go mod verify)
@@ -668,6 +678,7 @@ jobs:
           cp driver/.github/qualification/check-programs.mjs "$RUNNER_TEMP/isolated/fixture/solzen/ui/"
           git diff --exit-code --quiet
       - name: Test both programs with the host toolchain
+        if: matrix.lane != 'transition'
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/host-target
         run: |
@@ -683,6 +694,7 @@ jobs:
           git diff --exit-code --quiet
 
       - name: Verify Agave and platform tools
+        if: matrix.lane != 'transition'
         working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
@@ -705,6 +717,7 @@ jobs:
           solana-release/bin/cargo-build-sbf --version
 
       - name: Build both SBF libraries from frozen inputs
+        if: matrix.lane != 'transition'
         env:
           RUSTUP_TOOLCHAIN: 1.91.0
           CARGO_NET_OFFLINE: "true"
@@ -728,11 +741,15 @@ jobs:
             cmp "$input/Cargo.lock" "$work/Cargo.lock"
           done
           git diff --exit-code --quiet
-      - name: Check the program bytes and run with no external interfaces
+      - name: Check the program bytes
+        if: matrix.lane != 'transition'
         run: |
           set -euo pipefail
           echo "06d5440fe434d3867f08538aa60c730fb7663a07a28a17de7f685b99d279e579  $RUNNER_TEMP/build-ferry_htlc/out/ferry_htlc.so" | sha256sum -c -
           echo "161e6056d6203b705711b2c061aa7f673422c27259dd7d130dd9db58d906b678  $RUNNER_TEMP/build-solzen_htlc/out/solzen_htlc.so" | sha256sum -c -
+      - name: Run with no external interfaces
+        run: |
+          set -euo pipefail
           sudo unshare --net --pid --fork --kill-child=SIGKILL --mount-proc bash -eu -c '
             ip link set lo up
             for n in 10 11 12 13 14; do ip addr add "172.30.0.$n/32" dev lo; done
