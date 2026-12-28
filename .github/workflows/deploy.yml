@@ -26,12 +26,12 @@ jobs:
       matrix:
         include:
           - target: master
-            source: 1f065c66e686f35fe4eddf639e06e05495106059
-            tree: 29f8dd2683f18f4dda2f5c100aadf92a09ec6bac
-            lock: 67a0cd2788975baaf4379213728e5f07fe28f3d6198a0479777dcebf42858bef
+            source: e4017a4b7d908ccb0aec832c9dcdfc6e008c3bb4
+            tree: 8006969c24a3959acc5ff248ada0dffe5e15983a
+            lock: 2f3cda3f56f49d11caf853b03092174b3189597f79fc0290b1dd0dc0d6fd82a0
           - target: v2
-            source: 89e6507ad9eca2c3d8e700a09f512a384438ab23
-            tree: 8fefb40e8ecaca9e363793a26d11d0bc085c3ca4
+            source: aa781f5159524f838e6279a2d872fcf890566de4
+            tree: c99eed38dc38cf92b46a170ee791a756ad030116
             lock: 668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -106,17 +106,18 @@ jobs:
         run: |
           npm run typecheck
           npm run lint
+          npm run test:lint-config
+          node -e "require('node:assert/strict').equal(require('eslint').ESLint.version, '10.17.0')"
 
       - name: Wallet provider fixtures
         working-directory: ui
         run: npm run wallet:provider
 
-      - name: Solana provider and lint fixtures
+      - name: Solana provider fixtures
         if: matrix.target != 'master'
         working-directory: ui
         run: |
           npm run test:solana
-          npm run test:lint-config
 
       - name: Relay and loader fixtures
         if: matrix.target == 'v2'
@@ -169,7 +170,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: 89e6507ad9eca2c3d8e700a09f512a384438ab23
+          ref: aa781f5159524f838e6279a2d872fcf890566de4
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -178,8 +179,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = 89e6507ad9eca2c3d8e700a09f512a384438ab23
-          test "$(git rev-parse HEAD^{tree})" = 8fefb40e8ecaca9e363793a26d11d0bc085c3ca4
+          test "$(git rev-parse HEAD)" = aa781f5159524f838e6279a2d872fcf890566de4
+          test "$(git rev-parse HEAD^{tree})" = c99eed38dc38cf92b46a170ee791a756ad030116
           echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum --check
 
       - name: Set up Go
@@ -217,6 +218,55 @@ jobs:
           go vet ./...
           GOOS=js GOARCH=wasm go vet ./...
           go mod verify
+
+      - name: Read the original Solzen module pins
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: edgepillar/ferry-web
+          ref: 3fc07cf927f8443bc158219cfdcb92e77ca2bd75
+          path: prior-modules
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /solzen/wasm/go.mod
+            /solzen/wasm/go.sum
+
+      - name: Compare the two Zenon module graphs on Linux and WebAssembly
+        env:
+          GOWORK: "off"
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly -buildvcs=false
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          test "$(git -C prior-modules rev-parse HEAD)" = 3fc07cf927f8443bc158219cfdcb92e77ca2bd75
+          echo "cf31c1b13a88d6a248fcf17100388bbe90192a5a6ee1ebbb1565756bae582b3a  prior-modules/solzen/wasm/go.mod" | sha256sum --check
+          echo "47784d5bb880598c2421e1dd691a259e676135900e20c97ab9bbf97192243021  prior-modules/solzen/wasm/go.sum" | sha256sum --check
+          echo "ae6392f6c1803453faeac2526974e0a5dcbfb47e9a2a3d749c9d2f4b3575296a  solzen/wasm/go.mod" | sha256sum --check
+          echo "db699b768dc6032860a0a0908d881c1b1836e6745149d2069c452946bf2126e9  solzen/wasm/go.sum" | sha256sum --check
+          test -z "$(gofmt -l solzen/wasm/znn/compatibility_test.go)"
+          shim="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
+          for graph in original candidate
+          do
+            work="$RUNNER_TEMP/solzen-$graph"
+            cp -R solzen/wasm "$work"
+            if [ "$graph" = original ]; then
+              cp prior-modules/solzen/wasm/go.{mod,sum} "$work/"
+            fi
+            (
+              cd "$work"
+              sha256sum go.mod go.sum > "$RUNNER_TEMP/$graph.inputs"
+              go list -m github.com/zenon-network/go-zenon github.com/ethereum/go-ethereum
+              go test -count=1 -v -run 'Compatibility$|^TestComputeHashMatchesABlockTheChainAccepted$' ./znn
+              GOOS=js GOARCH=wasm go test -count=1 -v -exec "$shim" -run 'Compatibility$|^TestComputeHashMatchesABlockTheChainAccepted$' ./znn
+              go run ./cmd/htlcvectors | sha256sum > "$RUNNER_TEMP/$graph.digest"
+              go mod verify
+              sha256sum --check "$RUNNER_TEMP/$graph.inputs"
+            )
+          done
+          cmp "$RUNNER_TEMP/original.digest" "$RUNNER_TEMP/candidate.digest"
+          test "$(cut -d' ' -f1 "$RUNNER_TEMP/candidate.digest")" = 7a4b85b97c4969d453ec2232e18567712ce489a80baef582de93598b73f1f594
+          echo "Zenon ABI vectors match both graphs and the pinned reference"
 
       - name: Test the browser SDK and offline WASM bridge
         working-directory: solzen/ui
@@ -306,7 +356,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: 89e6507ad9eca2c3d8e700a09f512a384438ab23
+          ref: aa781f5159524f838e6279a2d872fcf890566de4
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -317,8 +367,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = 89e6507ad9eca2c3d8e700a09f512a384438ab23
-          test "$(git rev-parse HEAD^{tree})" = 8fefb40e8ecaca9e363793a26d11d0bc085c3ca4
+          test "$(git rev-parse HEAD)" = aa781f5159524f838e6279a2d872fcf890566de4
+          test "$(git rev-parse HEAD^{tree})" = c99eed38dc38cf92b46a170ee791a756ad030116
 
       - name: Test both programs with the host toolchain
         env:
