@@ -1,9 +1,7 @@
 import pluginVue from 'eslint-plugin-vue'
 import {defineConfigWithVueTs, vueTsConfigs} from '@vue/eslint-config-typescript'
 
-// ESLint 9 flat config, matching nom-webwallet's so the two codebases lint the
-// same way. Formatting is Prettier's job, so the Vue preset is `essential`
-// (correctness only) rather than `recommended` (which also enforces layout).
+// Use Vue's essential checks for correctness and leave formatting to Prettier.
 export default defineConfigWithVueTs(
   {
     name: 'app/files-to-lint',

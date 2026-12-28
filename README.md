@@ -104,7 +104,9 @@ npm run build                 # compiles Go to wasm, then bundles the site
 npm run preview               # serve dist/ locally
 ```
 
-`npm run build` needs **Go 1.27+** and **Node 22+** on PATH. Output is `dist/` —
+Use **Go 1.27+** and **Node 24.12+** on the Node 24 line to match CI.
+For Node 22, use 22.20 or later to cover the locked development tools.
+Output is `dist/` —
 about 10 MB, of which 9.5 MB is the WebAssembly module (2.9 MB gzipped, fetched
 once and then cached).
 
@@ -482,6 +484,7 @@ cd wasm && go test ./...              # contract template, leg ordering, script 
 cd ui   && npm run smoke              # the shipped .wasm, driven under Node
 cd ui   && npm run smoke:dev          # the same, for the development build
 cd ui   && npm run typecheck && npm run lint
+cd ui   && npm run test:lint-config   # verify Vue and TypeScript lint rules
 ```
 
 To test it the way a **user** would — against a deployed site, real wallets and
