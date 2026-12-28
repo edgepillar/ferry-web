@@ -57,10 +57,7 @@ export const INSTANCE_DEFAULTS: Record<FerryEnv, Settings> = {
     network: 'mainnet',
     btcEsplora: '',
     znnUrl: '',
-    // Blank, and it resolves to a public endpoint rather than to nothing --
-    // unlike the Zenon side. The asymmetry is real: an escrow is checked
-    // against a PDA the module derives itself, so a node that lies about the
-    // account is caught by the derivation rather than believed.
+    // Mainnet has no implicit Solana endpoint. The user chooses one in Nodes.
     solRpc: '',
   },
 }

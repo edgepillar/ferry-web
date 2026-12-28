@@ -12,6 +12,21 @@ current form and its build defaults without saving it. In Solzen, open
 program from the selected RPC. The panel displays an observation at one
 finalized slot. An edit invalidates the displayed result.
 
+### Binding a browser build
+
+For a build with independently reviewed deployment inputs, set both
+`FERRY_SOL_PROGRAM` and `FERRY_SOL_GENESIS` for Ferry, or
+`SOLZEN_PROGRAM` and `SOLZEN_GENESIS` for Solzen. Use the full genesis
+hash. Missing or malformed IDs with a genesis pin stop the build. An
+address alone remains a default. A local development file cannot supply
+an expected address for a pinned build.
+
+The panel compares the selected program with the **compiled** pins, even
+after a settings change. `matched` requires the same address, genesis,
+loader, bytes and absent authority as the command below. `rejected` reports
+the first mismatch. `unbound` means no genesis was supplied. These checks
+are diagnostic. They do not authorize a release or disable swap actions.
+
 The native command checks the same observation against independent inputs.
 Run it from `wasm` for Ferry or `solzen/wasm` for Solzen. Supply these
 environment variables privately.

@@ -1,9 +1,10 @@
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import { call } from '../core/engine.js'
 
 const config = ref({ solanaUrl: '', zenonUrl: '', solProgram: '' })
 const probe = ref(null)
+const program = computed(() => probe.value?.solana?.program)
 const busy = ref(false)
 const error = ref('')
 const dirty = ref(false)
@@ -91,7 +92,7 @@ defineExpose({ config, check })
       </label>
       <label class="block">
         <span class="text-dim text-[11px] uppercase tracking-wider">Swap program</span>
-        <input v-model="config.solProgram" class="w-full bg-panel-2 border border-line rounded px-2 py-1.5 mt-1" />
+        <input id="solzen-program" v-model="config.solProgram" class="w-full bg-panel-2 border border-line rounded px-2 py-1.5 mt-1" />
       </label>
 
       <button class="border border-accent/40 text-accent rounded px-3 py-1.5 hover:bg-accent/10" @click="save">
@@ -119,24 +120,31 @@ defineExpose({ config, check })
         <template v-else>{{ probe.zenon?.error }}</template>
       </dd>
     </dl>
-    <div v-if="probe?.solana?.program?.ok" class="space-y-1 text-[12px] [overflow-wrap:anywhere]" aria-live="polite">
-      <p :class="{'text-bad': !probe.solana.program.codeMatches}">
-        {{ probe.solana.program.codeMatches ? 'Bytes match the Solzen test build.' : 'Bytes differ from the Solzen test build.' }}
+    <div v-if="program?.ok" class="space-y-1 text-[12px] [overflow-wrap:anywhere]" aria-live="polite">
+      <p :class="{'text-bad': !program.codeMatches}">
+        {{ program.codeMatches ? 'Bytes match the Solzen test build.' : 'Bytes differ from the Solzen test build.' }}
       </p>
-      <p v-if="probe.solana.program.upgradeable" class="text-bad">Upgrade authority present · {{ probe.solana.program.authority }}</p>
+      <p v-if="program.upgradeable" class="text-bad">Upgrade authority present · {{ program.authority }}</p>
       <p v-else>No upgrade authority in this snapshot.</p>
-      <p>RPC observation only. No approved release binding.</p>
-      <p>Program · {{ probe.solana.program.address }}</p>
-      <p>Genesis · {{ probe.solana.program.genesis }}</p>
-      <p>Finalized slot · {{ probe.solana.program.slot }}</p>
+      <p v-if="program.deploymentStatus === 'matched'">Matches the build pins at this slot.</p>
+      <p v-else-if="program.deploymentStatus === 'rejected'" class="text-bad">
+        Build check failed · {{ program.deploymentProblem }}
+      </p>
+      <p v-else>No cluster and program binding in this build.</p>
+      <p>RPC observation only. Confirm independently before use.</p>
+      <p v-if="program.expectedAddress">Expected program · {{ program.expectedAddress }}</p>
+      <p v-if="program.expectedGenesis">Expected genesis · {{ program.expectedGenesis }}</p>
+      <p>Program · {{ program.address }}</p>
+      <p>Genesis · {{ program.genesis }}</p>
+      <p>Finalized slot · {{ program.slot }}</p>
       <details>
         <summary class="cursor-pointer">Loader and program bytes</summary>
-        <p>Loader · {{ probe.solana.program.owner }}</p>
-        <p v-if="probe.solana.program.programData">ProgramData · {{ probe.solana.program.programData }} · deployed at slot {{ probe.solana.program.deploymentSlot }}</p>
+        <p>Loader · {{ program.owner }}</p>
+        <p v-if="program.programData">ProgramData · {{ program.programData }} · deployed at slot {{ program.deploymentSlot }}</p>
         <p v-else>Legacy loader · diagnostic only</p>
-        <p>Allocated code · {{ probe.solana.program.codeBytes }} bytes</p>
-        <p>SHA-256 · {{ probe.solana.program.codeSha256 }}</p>
-        <p>Test build · {{ probe.solana.program.referenceSha256 }}</p>
+        <p>Allocated code · {{ program.codeBytes }} bytes</p>
+        <p>SHA-256 · {{ program.codeSha256 }}</p>
+        <p>Test build · {{ program.referenceSha256 }}</p>
       </details>
     </div>
   </section>

@@ -198,7 +198,21 @@ func TestProgramSnapshot(t *testing.T) {
 func TestProgramPins(t *testing.T) {
 	id, genesis := (Pubkey{1}).String(), (Pubkey{2}).String()
 	p := &ProgramInfo{OK: true, Executable: true, Address: id, Genesis: genesis, Owner: loaderUpgradeable, ProgramData: (Pubkey{3}).String(), CodeSHA256: ReferenceSHA256}
+	p.CompareBuild(id, "")
+	if p.DeploymentStatus != "unbound" || p.ExpectedAddress != "" {
+		t.Fatal("treated a default as an operator pin")
+	}
+	p.CompareBuild(id, genesis)
+	if p.DeploymentStatus != "matched" || p.ExpectedAddress != id || p.ExpectedGenesis != genesis {
+		t.Fatal("missing build identity")
+	}
 	for _, pins := range [][3]string{{genesis, genesis, ReferenceSHA256}, {id, id, ReferenceSHA256}, {"", genesis, ReferenceSHA256}, {id, "", ReferenceSHA256}, {id, genesis, ""}, {id, genesis, strings.Repeat("0", 64)}} {
+		if pins[1] != "" && pins[2] == ReferenceSHA256 {
+			p.CompareBuild(pins[0], pins[1])
+			if p.DeploymentStatus != "rejected" || p.DeploymentProblem == "" {
+				t.Fatal("ignored pinned deployment mismatch")
+			}
+		}
 		if p.CheckDeployment(pins[0], pins[1], pins[2]) == nil {
 			t.Fatal("accepted a missing or mismatched pin")
 		}

@@ -10,6 +10,9 @@ import (
 	"github.com/zenon/solzen/wasm/znn"
 )
 
+// ProgramGenesis is optional. A pinned build requires an explicit SolProgramID.
+var ProgramGenesis string
+
 // The call table the page talks to.
 //
 // One entry point, one request shape, one response shape. It is deliberately
@@ -347,6 +350,7 @@ func (a *API) checkNodes(ctx context.Context) (any, error) {
 				res["genesis"] = genesis
 			}
 		} else {
+			info.CompareBuild(SolProgramID, ProgramGenesis)
 			res["genesis"] = info.Genesis
 			res["program"] = info
 		}

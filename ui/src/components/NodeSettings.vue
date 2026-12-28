@@ -292,16 +292,9 @@ function onSave() {
             Solana RPC
             <InfoTip label="Where blank falls back to, and where it does not">
               <p>
-                On the test networks, blank falls back to a public endpoint. That is a different
-                call from the Zenon one: an escrow is checked against an account address this page
-                derives itself from the program and the swap id, so a node that lied about the
-                account would be caught by the derivation rather than believed.
-              </p>
-              <p>
-                On mainnet there is no fallback, and the reason is not trust:
-                <span class="font-mono">api.mainnet-beta.solana.com</span> answers a request from a
-                web page with HTTP 403. It cannot serve this app at all, so naming it as a default
-                would only produce an unreachable chain with no explanation.
+                Testnet and signet use a public devnet endpoint by default. Regtest uses loopback.
+                Mainnet requires your own choice of RPC. The page derives the escrow address
+                locally, but still relies on the node for the account state and program bytes.
               </p>
               <p>Your own node also keeps your addresses off somebody else's logs.</p>
             </InfoTip>
@@ -357,7 +350,14 @@ function onSave() {
               </p>
               <p v-if="program.upgradeable" class="text-warning">Upgrade authority present · {{ program.authority }}</p>
               <p v-else>No upgrade authority in this snapshot.</p>
-              <p>RPC observation only. No approved release binding.</p>
+              <p v-if="program.deploymentStatus === 'matched'">Matches the build pins at this slot.</p>
+              <p v-else-if="program.deploymentStatus === 'rejected'" class="text-warning">
+                Build check failed · {{ program.deploymentProblem }}
+              </p>
+              <p v-else>No cluster and program binding in this build.</p>
+              <p>RPC observation only. Confirm independently before use.</p>
+              <p v-if="program.expectedAddress">Expected program · {{ program.expectedAddress }}</p>
+              <p v-if="program.expectedGenesis">Expected genesis · {{ program.expectedGenesis }}</p>
               <p>Program · {{ program.address }}</p>
               <p>Genesis · {{ program.genesis }}</p>
               <p>Finalized slot · {{ program.slot }}</p>

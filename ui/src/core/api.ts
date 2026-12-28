@@ -30,6 +30,10 @@ import type {NostrEvent} from './nostr'
 import {wasmCall} from './wasm'
 
 export interface ProgramObservation {
+  expectedAddress?: string
+  expectedGenesis?: string
+  deploymentStatus: 'unbound' | 'rejected' | 'matched'
+  deploymentProblem?: string
   address: string
   genesis: string
   owner: string

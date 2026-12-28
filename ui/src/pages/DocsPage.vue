@@ -314,15 +314,14 @@ const linkClass = 'text-primary underline-offset-4 hover:underline'
             <div class="grid gap-1.5">
               <h4 class="text-sm font-semibold">Solana — an RPC URL, and the program</h4>
               <p class="text-muted-foreground">
-                On the test networks blank falls back to a public endpoint, and the asymmetry with
-                Zenon is real: an escrow is checked against an address this page derives itself, so
-                a node that lied about the account is caught by the derivation rather than believed.
+                Testnet and signet use a public Solana devnet endpoint. Regtest uses loopback.
+                Mainnet requires an RPC URL. The page derives the escrow address locally. The
+                node still supplies the account state, program bytes and upgrade authority.
               </p>
               <p class="text-muted-foreground">
-                <strong>On mainnet there is no fallback</strong>, and that one is not about trust:
-                <span class="font-mono text-xs">api.mainnet-beta.solana.com</span> answers a request
-                from a web page with HTTP 403. It cannot serve this app at all, so it is not offered
-                as a default — a Solana leg on mainnet needs an RPC you name.
+                In Nodes, check the program before relying on it. Compare the cluster genesis,
+                program ID, code digest and authority with independent records and another trusted
+                node. An upgrade authority can replace the code after the check.
               </p>
               <p>
                 <strong>The program address is a term of the swap, not a setting.</strong> Two

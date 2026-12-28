@@ -109,7 +109,7 @@ const chips = computed(() => {
           value: c.solVersion ?? (c.solError ? 'unreachable' : 'connecting…'),
           tone: c.solVersion ? ('ok' as Tone) : ('bad' as Tone),
           hint: c.solVersion
-            ? `Cluster answering at ${c.usingOwnSol ? 'the endpoint you chose' : 'a public endpoint'}. An escrow is read against an address this page derives itself, so a node that lied about it would be caught rather than believed.`
+            ? `Cluster answering at ${c.usingOwnSol ? 'the endpoint you chose' : 'a public endpoint'}. Check the program in Nodes. This RPC supplies the account state, so use a node you trust.`
             : 'The Solana endpoint is not answering, so an escrow cannot be read. Check the RPC URL under Nodes.',
         }
       : {

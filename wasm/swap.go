@@ -688,20 +688,8 @@ func DefaultEsploraURL(network string) string {
 
 // DefaultSolanaURL returns a Solana RPC endpoint for a network.
 //
-// Where there is a default it is a public endpoint, unlike the Zenon side's
-// deliberate blank. The asymmetry is real: verifying a Zenon HTLC is the one
-// check where a dishonest answer costs money and there is no second opinion,
-// whereas an escrow's contents are checked against a PDA this module derives
-// itself — a node that lies about the account gets caught by the derivation
-// rather than believed.
-//
-// **Mainnet has no default**, and that is not the trust argument, it is a fact
-// about the endpoint: `api.mainnet-beta.solana.com` answers a request carrying
-// a browser Origin with HTTP 403. It passes preflight and then refuses the POST,
-// so a page falling back to it reports the chain unreachable and nothing on
-// screen says the built-in default cannot work from a browser at all. Better a
-// stated requirement than a default that never functions. The devnet endpoint
-// does answer browsers, and keeps its default.
+// The RPC supplies the account contents at the locally derived address.
+// Mainnet requires a user-selected endpoint.
 func DefaultSolanaURL(network string) string {
 	switch network {
 	case "testnet", "testnet3", "signet":

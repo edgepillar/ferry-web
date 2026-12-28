@@ -22,6 +22,39 @@ const outDir = process.argv[2] === '--out-dir' ? process.argv[3] : join(ui, 'pub
 
 const build = process.env.SOLZEN_BUILD ?? 'dev'
 
+// An optional binding always uses an explicit address. A development
+// fallback must never select the expected deployment for a pinned build.
+function checkKey(value, label, allowDefault = false) {
+  const invalid = () => {
+    throw new Error(label + ' must be a canonical 32-byte base58 identifier')
+  }
+  if (value.length < 32 || value.length > 44) invalid()
+  let n = 0n
+  for (const ch of value) {
+    const digit = ALPHABET.indexOf(ch)
+    if (digit < 0) invalid()
+    n = n * 58n + BigInt(digit)
+  }
+  if (!allowDefault && n === 0n) invalid()
+  let size = value.match(/^1*/)[0].length
+  for (; n > 0n; n >>= 8n) size++
+  if (size !== 32) invalid()
+}
+
+function readPublicHalf(path) {
+  let bytes
+  try {
+    bytes = JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    throw new Error('Could not read the local program file')
+  }
+  if (!Array.isArray(bytes) || bytes.length !== 64 ||
+      bytes.some(b => !Number.isInteger(b) || b < 0 || b > 255)) {
+    throw new Error('Expected a 64-byte local program file')
+  }
+  return base58(bytes.slice(32))
+}
+
 function programId() {
   if (process.env.SOLZEN_PROGRAM) return process.env.SOLZEN_PROGRAM
   const keypair = join(root, 'program/target/deploy/solzen_htlc-keypair.json')
@@ -35,8 +68,7 @@ function programId() {
   // The keypair file is the 64-byte ed25519 secret key; its last 32 bytes are
   // the public key, which is the program's address. Deriving it here avoids
   // needing the Solana CLI at build time.
-  const secret = Uint8Array.from(JSON.parse(readFileSync(keypair, 'utf8')))
-  return base58(secret.slice(32))
+  return readPublicHalf(keypair)
 }
 
 const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
@@ -61,8 +93,15 @@ function goEnv(name) {
 
 mkdirSync(outDir, { recursive: true })
 
+const genesis = process.env.SOLZEN_GENESIS ?? ''
+if (genesis) {
+  checkKey(genesis, 'SOLZEN_GENESIS')
+  if (!process.env.SOLZEN_PROGRAM) throw new Error('SOLZEN_GENESIS requires explicit SOLZEN_PROGRAM')
+}
 const program = programId()
-console.log(`build-wasm: build=${build} program=${program || '(unset)'}`)
+if (program) checkKey(program, 'SOLZEN_PROGRAM', !genesis)
+if (!/^[a-zA-Z0-9._-]{1,64}$/.test(build)) throw new Error('Invalid Solzen build label')
+console.log('build-wasm:', build, genesis ? 'pinned' : program ? 'default only' : 'unset')
 
 execFileSync(
   'go',
@@ -72,7 +111,7 @@ execFileSync(
     // Keep unrelated repository commits out of the browser module.
     '-buildvcs=false',
     '-ldflags',
-    `-s -w -X main.BuildName=${build} -X main.SolProgramID=${program}`,
+    `-s -w -X main.BuildName=${build} -X main.SolProgramID=${program} -X main.ProgramGenesis=${genesis}`,
     '-o',
     join(outDir, 'solzen.wasm'),
     '.',

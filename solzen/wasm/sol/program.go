@@ -12,20 +12,24 @@ import (
 // ProgramInfo describes a finalized RPC observation. OK means the accounts
 // could be decoded. It does not attest to a release or a trusted RPC node.
 type ProgramInfo struct {
-	OK              bool   `json:"ok"`
-	Address         string `json:"address"`
-	Genesis         string `json:"genesis"`
-	Owner           string `json:"owner"`
-	Executable      bool   `json:"executable"`
-	Slot            uint64 `json:"slot"`
-	ProgramData     string `json:"programData,omitempty"`
-	DeploymentSlot  uint64 `json:"deploymentSlot"`
-	Upgradeable     bool   `json:"upgradeable"`
-	Authority       string `json:"authority"`
-	CodeBytes       int    `json:"codeBytes"`
-	CodeSHA256      string `json:"codeSha256"`
-	ReferenceSHA256 string `json:"referenceSha256"`
-	CodeMatches     bool   `json:"codeMatches"`
+	ExpectedAddress   string `json:"expectedAddress,omitempty"`
+	ExpectedGenesis   string `json:"expectedGenesis,omitempty"`
+	DeploymentStatus  string `json:"deploymentStatus"`
+	DeploymentProblem string `json:"deploymentProblem,omitempty"`
+	OK                bool   `json:"ok"`
+	Address           string `json:"address"`
+	Genesis           string `json:"genesis"`
+	Owner             string `json:"owner"`
+	Executable        bool   `json:"executable"`
+	Slot              uint64 `json:"slot"`
+	ProgramData       string `json:"programData,omitempty"`
+	DeploymentSlot    uint64 `json:"deploymentSlot"`
+	Upgradeable       bool   `json:"upgradeable"`
+	Authority         string `json:"authority"`
+	CodeBytes         int    `json:"codeBytes"`
+	CodeSHA256        string `json:"codeSha256"`
+	ReferenceSHA256   string `json:"referenceSha256"`
+	CodeMatches       bool   `json:"codeMatches"`
 }
 
 type programAccount struct {
@@ -170,8 +174,25 @@ func (c *Client) Program(ctx context.Context, id Pubkey) (*ProgramInfo, error) {
 	info.CodeSHA256 = fmt.Sprintf("%x", sha256.Sum256(code))
 	info.ReferenceSHA256 = ReferenceSHA256
 	info.CodeMatches = info.CodeSHA256 == ReferenceSHA256
+	info.DeploymentStatus = "unbound"
 	info.OK = true
 	return info, nil
+}
+
+// CompareBuild checks the compiled address and cluster independently of
+// user preferences. Without a genesis pin the address is only a default.
+func (p *ProgramInfo) CompareBuild(address, genesis string) {
+	p.ExpectedAddress, p.ExpectedGenesis = "", ""
+	p.DeploymentStatus, p.DeploymentProblem = "unbound", ""
+	if genesis == "" {
+		return
+	}
+	p.ExpectedAddress, p.ExpectedGenesis = address, genesis
+	if err := p.CheckDeployment(address, genesis, ReferenceSHA256); err != nil {
+		p.DeploymentStatus, p.DeploymentProblem = "rejected", err.Error()
+		return
+	}
+	p.DeploymentStatus = "matched"
 }
 
 // CheckDeployment requires independent operator pins and a loader-v3

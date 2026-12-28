@@ -45,6 +45,9 @@ type Settings struct {
 // default costs a message and not money.
 var SolanaProgram = ""
 
+// ProgramGenesis is optional. A pinned build requires an explicit SolanaProgram.
+var ProgramGenesis string
+
 // solProgram is the deployment a new leg should be created on.
 func (s Settings) solProgram() string {
 	if p := strings.TrimSpace(s.SolProgram); p != "" {
@@ -79,10 +82,7 @@ func (s Settings) manager(store *Store) (*Manager, error) {
 	if s.ZnnURL != "" {
 		znnClient = znn.New(s.ZnnURL)
 	}
-	// Solana falls back to a public endpoint where Zenon deliberately does not.
-	// The asymmetry is real: an escrow is checked against a PDA this module
-	// derives itself, so a node that lies about the account gets caught by the
-	// derivation rather than believed.
+	// The node supplies account state even when the address is derived locally.
 	solURL := strings.TrimSpace(s.SolRPC)
 	if solURL == "" {
 		solURL = DefaultSolanaURL(network)
@@ -462,7 +462,12 @@ func handleSolProgram(ctx context.Context, a *API, body []byte) (any, error) {
 	if mgr.Sol == nil {
 		return nil, errors.New("set a Solana RPC URL to check this program")
 	}
-	return mgr.Sol.InspectProgram(ctx, req.Settings.solProgram())
+	info, err := mgr.Sol.InspectProgram(ctx, req.Settings.solProgram())
+	if err != nil {
+		return nil, err
+	}
+	info.CompareBuild(SolanaProgram, ProgramGenesis)
+	return info, nil
 }
 
 func handleConfig(ctx context.Context, a *API, body []byte) (any, error) {

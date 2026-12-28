@@ -80,6 +80,39 @@ function base58(bytes) {
   return out
 }
 
+// An optional binding always uses an explicit address. A development
+// fallback must never select the expected deployment for a pinned build.
+function checkKey(value, label, allowDefault = false) {
+  const invalid = () => {
+    throw new Error(label + ' must be a canonical 32-byte base58 identifier')
+  }
+  if (value.length < 32 || value.length > 44) invalid()
+  let n = 0n
+  for (const ch of value) {
+    const digit = BASE58.indexOf(ch)
+    if (digit < 0) invalid()
+    n = n * 58n + BigInt(digit)
+  }
+  if (!allowDefault && n === 0n) invalid()
+  let size = value.match(/^1*/)[0].length
+  for (; n > 0n; n >>= 8n) size++
+  if (size !== 32) invalid()
+}
+
+function readPublicHalf(path) {
+  let bytes
+  try {
+    bytes = JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    throw new Error('Could not read the local program file')
+  }
+  if (!Array.isArray(bytes) || bytes.length !== 64 ||
+      bytes.some(b => !Number.isInteger(b) || b < 0 || b > 255)) {
+    throw new Error('Expected a 64-byte local program file')
+  }
+  return base58(bytes.slice(32))
+}
+
 function solanaProgramID() {
   if (process.env.FERRY_SOL_PROGRAM) return process.env.FERRY_SOL_PROGRAM
   const keypair = join(root, 'program/target/deploy/ferry_htlc-keypair.json')
@@ -91,8 +124,7 @@ function solanaProgramID() {
     )
     return ''
   }
-  const secret = Uint8Array.from(JSON.parse(readFileSync(keypair, 'utf8')))
-  return base58(secret.slice(32))
+  return readPublicHalf(keypair)
 }
 
 // ---------- 1. the module ----------
@@ -111,7 +143,13 @@ mkdirSync(outDir, {recursive: true})
 // used is what keeps the page's default pointed at the program that is actually
 // on the chain — and it stays a DEFAULT: Node settings can name any deployment,
 // and an offer naming a different one is refused rather than quietly accepted.
+const genesis = process.env.FERRY_SOL_GENESIS ?? ''
+if (genesis) {
+  checkKey(genesis, 'FERRY_SOL_GENESIS')
+  if (!process.env.FERRY_SOL_PROGRAM) throw new Error('FERRY_SOL_GENESIS requires explicit FERRY_SOL_PROGRAM')
+}
 const solProgram = solanaProgramID()
+if (solProgram) checkKey(solProgram, 'FERRY_SOL_PROGRAM', !genesis)
 
 console.log(`compiling wasm/ for the browser (${ferryEnv} instance)...`)
 run(
@@ -123,7 +161,7 @@ run(
     // unrelated project in this repository must not invalidate that cache.
     '-buildvcs=false',
     '-ldflags',
-    `-s -w -X main.BuildEnv=${ferryEnv} -X main.SolanaProgram=${solProgram}`,
+    `-s -w -X main.BuildEnv=${ferryEnv} -X main.SolanaProgram=${solProgram} -X main.ProgramGenesis=${genesis}`,
     '-o',
     wasmPath,
     '.',
@@ -161,7 +199,7 @@ const version = createHash('sha256').update(bytes).digest('hex').slice(0, 12)
 console.log(`ferry.wasm    ${(statSync(wasmPath).size / 1048576).toFixed(1)} MB  (${version})`)
 console.log(`wasm_exec.js  from ${goroot}`)
 console.log(`instance      ${ferryEnv}`)
-console.log(`sol program   ${solProgram || '(unset — set one in Node settings)'}`)
+console.log('sol program  ', genesis ? 'pinned' : solProgram ? 'default only' : 'unset')
 
 if (wasmOnly) process.exit(0)
 

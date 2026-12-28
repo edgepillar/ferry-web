@@ -44,11 +44,11 @@ Every answer comes from a node **you** chose, and the defaults reflect exposure:
 
 - **Zenon has no default** — verifying a counterparty's HTLC is the one check
   where a dishonest answer costs money and there is no second opinion.
-- **Solana falls back to a public endpoint on the test networks only**; an
-  escrow is checked against an address this page derives itself, so a lying node
-  is caught by the derivation. **Mainnet has no fallback**, and that is not the
-  trust argument: `api.mainnet-beta.solana.com` answers a request carrying a
-  browser Origin with HTTP 403, so it cannot serve this app at all.
+- **Solana** uses devnet for testnet and signet, loopback for regtest and
+  no fallback for mainnet. The locally derived address identifies which
+  account to request. The RPC still supplies its state, the program code
+  and the upgrade authority. Check the [deployment](SOLANA-PROGRAMS.md)
+  against independent records and trusted endpoints.
 - **Bitcoin falls back to a public Esplora**, which can hide or invent a
   funding; the contract is parsed locally and every spend goes through the
   script engine before broadcast.

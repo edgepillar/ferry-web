@@ -26,6 +26,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	info.CompareBuild(id, genesis)
 	if err = json.NewEncoder(os.Stdout).Encode(info); err != nil {
 		return err
 	}
