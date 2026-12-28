@@ -26,19 +26,16 @@
 //! claims, this transaction is the only place the counterparty can learn the
 //! secret they need for the Zenon side.
 
-use solana_program::{
-    account_info::{next_account_info, AccountInfo},
-    clock::Clock,
-    entrypoint,
-    entrypoint::ProgramResult,
-    hash::hashv,
-    msg,
-    program::{invoke, invoke_signed},
-    program_error::ProgramError,
-    pubkey::Pubkey,
-    rent::Rent,
-    sysvar::Sysvar,
-};
+use solana_account_info::{next_account_info, AccountInfo};
+use solana_clock::Clock;
+use solana_cpi::{invoke, invoke_signed};
+use solana_get_sysvar::GetSysvar;
+use solana_msg::msg;
+use solana_program_entrypoint::entrypoint;
+use solana_program_error::{ProgramError, ProgramResult};
+use solana_pubkey::Pubkey;
+use solana_rent::Rent;
+use solana_sha256_hasher::hashv;
 use solana_system_interface::{instruction as system_instruction, program as system_program};
 
 entrypoint!(process_instruction);
@@ -393,3 +390,6 @@ fn close_to(
         .ok_or(ProgramError::ArithmeticOverflow)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
