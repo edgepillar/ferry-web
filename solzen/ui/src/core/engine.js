@@ -12,9 +12,13 @@ export function boot() {
   ready = (async () => {
     // Go's shim defines globalThis.Go. It is copied from the same toolchain
     // that compiled the module on every build, so the two cannot drift.
-    await import(/* @vite-ignore */ `${import.meta.env.BASE_URL}wasm_exec.js`)
+    // Vite puts the importing chunk in assets/ but stages both Go files next
+    // to index.html. Resolve a relative base from the page for both requests.
+    const base = new URL(import.meta.env.BASE_URL, document.baseURI)
+    const shim = new URL('wasm_exec.js', base).href
+    await import(/* @vite-ignore */ shim)
     const go = new globalThis.Go()
-    const url = `${import.meta.env.BASE_URL}solzen.wasm`
+    const url = new URL('solzen.wasm', base).href
 
     let instance
     if (WebAssembly.instantiateStreaming) {
