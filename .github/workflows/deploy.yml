@@ -4,10 +4,11 @@ run-name: Ferry locked dependency validation
 on:
   workflow_dispatch:
     inputs:
-      programs_only:
-        description: Run only the Solana program builds
-        type: boolean
-        default: false
+      suite:
+        description: Select the dependency checks to run
+        type: choice
+        options: [all, programs, solzen]
+        default: all
 
 permissions:
   contents: read
@@ -18,7 +19,7 @@ concurrency:
 
 jobs:
   validate:
-    if: inputs.programs_only != true
+    if: inputs.suite == 'all'
     name: Validate ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -159,7 +160,7 @@ jobs:
           sha256sum dist{,-dev}/{index.html,ferry.wasm,wasm_exec.js}
 
   solzen:
-    if: inputs.programs_only != true
+    if: inputs.suite != 'programs'
     name: Solzen UI and WASM
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -231,7 +232,69 @@ jobs:
           sha256sum dist/{index.html,solzen.wasm,wasm_exec.js}
           git diff --exit-code --quiet
 
+      - name: Check Solzen startup in headless Chrome
+        working-directory: solzen/ui
+        run: |
+          export CHROME_BIN="$(command -v google-chrome)"
+          "$CHROME_BIN" --version
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import { readFile, readdir } from 'node:fs/promises'
+          import { extname } from 'node:path'
+          import puppeteer from 'puppeteer-core'
+
+          const origin = 'http://127.0.0.1:5188'
+          const types = {
+            '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
+            '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+          }
+          const files = new Map()
+          for (const name of await readdir('dist', { recursive: true })) {
+            const contentType = types[extname(name)]
+            if (contentType) files.set('/' + name, { contentType, body: await readFile('dist/' + name) })
+          }
+          const browser = await puppeteer.launch({
+            executablePath: process.env.CHROME_BIN, headless: true, pipe: true,
+            args: ['--disable-extensions', '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'],
+          })
+          try {
+            const page = await browser.newPage()
+            await page.setViewport({ width: 1280, height: 1000 })
+            await page.setCacheEnabled(false)
+            await page.setRequestInterception(true)
+            const blocked = [], errors = []
+            let wasm = 0
+            page.on('pageerror', err => errors.push(err.name))
+            page.on('request', async request => {
+              const url = new URL(request.url())
+              const local = url.origin === origin && request.method() === 'GET'
+              if (local && url.pathname === '/favicon.ico') return request.respond({ status: 204 })
+              const path = url.pathname === '/' ? '/index.html' : url.pathname
+              const file = local && files.get(path)
+              if (!file) {
+                blocked.push(request.resourceType())
+                return request.abort()
+              }
+              if (path === '/solzen.wasm') wasm++
+              await request.respond({ status: 200, ...file })
+            })
+            for (const step of ['open', 'reload']) {
+              if (step === 'open') await page.goto(origin, { waitUntil: 'domcontentloaded' })
+              else await page.reload({ waitUntil: 'domcontentloaded' })
+              await page.waitForFunction(() => document.body.innerText.includes('Two contracts, one secret.'), { timeout: 20000 })
+              assert.equal(await page.evaluate(() => globalThis.solzen?.build), 'offline')
+              assert.deepEqual(errors, [])
+              assert.deepEqual(blocked, [])
+              console.log('Solzen browser ' + step + ' passed')
+            }
+            assert.equal(wasm, 2)
+          } finally {
+            await browser.close()
+          }
+          JS
+
   programs:
+    if: inputs.suite != 'solzen'
     name: Solana host and SBF builds
     runs-on: ubuntu-latest
     timeout-minutes: 25
