@@ -3,6 +3,11 @@ run-name: Ferry locked dependency validation
 
 on:
   workflow_dispatch:
+    inputs:
+      programs_only:
+        description: Run only the Solana program builds
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,6 +18,7 @@ concurrency:
 
 jobs:
   validate:
+    if: inputs.programs_only != true
     name: Validate ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -153,6 +159,7 @@ jobs:
           sha256sum dist{,-dev}/{index.html,ferry.wasm,wasm_exec.js}
 
   solzen:
+    if: inputs.programs_only != true
     name: Solzen UI and WASM
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -255,8 +262,10 @@ jobs:
           rustc +1.91.0 --version
           for manifest in program/Cargo.toml solzen/program/Cargo.toml
           do
-            cargo +1.91.0 test --locked --manifest-path "$manifest"
-            cargo +1.91.0 build --locked --lib --release --manifest-path "$manifest"
+            cargo +1.91.0 fetch --locked --manifest-path "$manifest"
+            cargo +1.91.0 metadata --frozen --format-version 1 --manifest-path "$manifest" > /dev/null
+            cargo +1.91.0 test --frozen --manifest-path "$manifest"
+            cargo +1.91.0 build --frozen --lib --release --manifest-path "$manifest"
           done
           git diff --exit-code --quiet
 
