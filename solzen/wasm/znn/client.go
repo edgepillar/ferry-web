@@ -378,6 +378,48 @@ type RequiredPoW struct {
 	AvailablePlasma    uint64 `json:"availablePlasma"`
 	BasePlasma         uint64 `json:"basePlasma"`
 	RequiredDifficulty uint64 `json:"requiredDifficulty"`
+	// Total for a fused-only block. Legacy nodes price it at BasePlasma.
+	RequiredFusedPlasma uint64 `json:"requiredFusedPlasma"`
+}
+
+// UnmarshalJSON accepts both versions of the plasma RPC for user blocks.
+// Only an absent fused target identifies a legacy quote. A missing difficulty
+// must never be interpreted as permission to skip proof of work.
+func (q *RequiredPoW) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Available  *uint64         `json:"availablePlasma"`
+		Base       *uint64         `json:"basePlasma"`
+		Difficulty *uint64         `json:"requiredDifficulty"`
+		Target     json.RawMessage `json:"requiredFusedPlasma"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if wire.Available == nil || wire.Base == nil || *wire.Base == 0 || wire.Difficulty == nil {
+		return fmt.Errorf("invalid plasma quote for a user block")
+	}
+
+	var target uint64
+	if wire.Target == nil {
+		target = *wire.Base
+	} else if err := json.Unmarshal(wire.Target, &target); err != nil {
+		return fmt.Errorf("invalid requiredFusedPlasma: %w", err)
+	}
+	// The minimum fusion price is one unit per base unit. Explicit null
+	// leaves target at zero and is rejected here too.
+	if target < *wire.Base {
+		return fmt.Errorf("invalid fused plasma target")
+	}
+	if (*wire.Difficulty == 0) != (*wire.Available >= target) {
+		return fmt.Errorf("plasma availability disagrees with required difficulty")
+	}
+	*q = RequiredPoW{
+		AvailablePlasma:     *wire.Available,
+		BasePlasma:          *wire.Base,
+		RequiredDifficulty:  *wire.Difficulty,
+		RequiredFusedPlasma: target,
+	}
+	return nil
 }
 
 // RequiredPoWFor asks what plasma a block needs and how much work stands in for

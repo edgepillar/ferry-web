@@ -94,14 +94,12 @@ func (c *Client) Prepare(ctx context.Context, key *Key, blockType uint64, to typ
 
 	op := &Op{Block: b, Difficulty: req.RequiredDifficulty}
 	if req.RequiredDifficulty != 0 {
-		// Mirrors the reference SDKs: when work is needed, the block claims
-		// only the plasma the account actually has and the work covers the
-		// rest. Claiming basePlasma here instead would be rejected.
+		// Work covers the shortfall after using the available plasma.
 		b.FusedPlasma = req.AvailablePlasma
 		b.Difficulty = req.RequiredDifficulty
 		op.ExpectedHashes = ExpectedHashes(req.RequiredDifficulty)
 	} else {
-		b.FusedPlasma = req.BasePlasma
+		b.FusedPlasma = req.RequiredFusedPlasma
 	}
 	return op, nil
 }

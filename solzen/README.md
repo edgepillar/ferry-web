@@ -239,8 +239,13 @@ address you nominated — three Zenon blocks, reported one by one as they land.
 
 ### Plasma, and why the page asks about it
 
-Every Zenon block needs plasma, and an account with none pays in proof of work
-instead. Measured on the devnet, at roughly 1.0M hashes/sec in Go on a desktop —
+Solzen asks the node for a fresh quote when preparing each user block. With
+zero difficulty it uses the total `requiredFusedPlasma`, falling back to
+`basePlasma` when the node omits that field. When work is required the block
+uses only `availablePlasma` alongside the quoted difficulty. Actual costs
+can vary with network pricing.
+
+Measured on the devnet, at roughly 1.0M hashes/sec in Go on a desktop —
 call it half that in a browser:
 
 | Block | Difficulty | Work |
