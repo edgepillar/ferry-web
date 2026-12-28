@@ -11,8 +11,9 @@ import (
 	"github.com/zenon-network/go-zenon/vm/abi"
 )
 
-// jsonHtlc is go-zenon's own ABI for the htlc embedded contract, copied from
-// vm/embedded/definition/htlc.go rather than imported.
+// jsonHtlc mirrors the methods and htlcInfo in vm/embedded/definition/htlc.go.
+// We read proxy status through RPC and never decode the htlcProxyUnlockInfo
+// storage variable, so that entry is omitted.
 //
 // Importing it would be better, and does not work: that package reaches
 // common/db for the storage helpers on HtlcInfo, common/db reaches goleveldb,

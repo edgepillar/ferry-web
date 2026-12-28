@@ -311,6 +311,17 @@ reimplemented. Only the two pieces that cannot compile for `js/wasm` are written
 out here (the HTLC ABI string, whose package reaches goleveldb, and the
 proof-of-work loop, whose package reaches the same), and each says so where it is.
 
+The Go module pins the merge of [go-zenon #341](https://github.com/zenon-network/go-zenon/pull/341)
+for compatibility with the go-ethereum metrics API. This is a development
+revision. When moving to a new tag, compare the HTLC definitions in
+`vm/embedded/definition/htlc.go` with `wasm/znn/abi.go` and run the wire
+and RPC compatibility checks on both targets from `wasm/` on Linux or macOS.
+
+```sh
+go test -count=1 -run 'Compatibility$' ./znn
+GOOS=js GOARCH=wasm go test -count=1 -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" -run 'Compatibility$' ./znn
+```
+
 ---
 
 ## Testing
