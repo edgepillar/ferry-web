@@ -8,16 +8,29 @@
 // work at all.
 //
 //   node scripts/smoke.mjs
+//   node scripts/smoke.mjs --offline
 //
 // It talks to the local chains where a call needs to, so the nodes have to be
 // up; those checks are skipped with a note rather than failed if they are not.
 
-import { readFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const ui = join(here, '..')
+const offline = process.argv.includes('--offline')
+let networkAttempts = 0
+if (offline) {
+  function refuseNetwork() {
+    networkAttempts++
+    throw new Error('network access disabled in the offline smoke test')
+  }
+  globalThis.fetch = refuseNetwork
+  globalThis.WebSocket = refuseNetwork
+}
 
 let failures = 0
 function check(name, ok, detail = '') {
@@ -41,9 +54,27 @@ globalThis.localStorage = {
 
 // pathToFileURL, because a Windows path is not a URL scheme Node's ESM
 // loader accepts.
-await import(pathToFileURL(join(ui, 'public', 'wasm_exec.js')).href)
+async function loadBridge(dir) {
+  await import(pathToFileURL(join(dir, 'wasm_exec.js')).href)
+  return readFile(join(dir, 'solzen.wasm'))
+}
+
+async function offlineBridge() {
+  // Keep synthetic settings and output separate from any local deployment.
+  const dir = await mkdtemp(join(tmpdir(), 'solzen-smoke-'))
+  try {
+    execFileSync(process.execPath, [join(here, 'build-wasm.mjs'), '--out-dir', dir], {
+      env: { ...process.env, SOLZEN_PROGRAM: '11111111111111111111111111111111', SOLZEN_BUILD: 'offline' },
+      stdio: 'inherit',
+    })
+    return await loadBridge(dir)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+const bytes = await (offline ? offlineBridge() : loadBridge(join(ui, 'public')))
 const go = new globalThis.Go()
-const bytes = await readFile(join(ui, 'public', 'solzen.wasm'))
 const { instance } = await WebAssembly.instantiate(bytes, go.importObject)
 go.run(instance)
 for (let i = 0; i < 200 && !globalThis.solzen; i++) await new Promise((r) => setTimeout(r, 5))
@@ -91,9 +122,11 @@ check('settings are persisted under this app’s own key', [...store.keys()].som
 // Everything below needs the two local chains. The module's fetch path is the
 // thing being tested here as much as the chains are: this is the same
 // browser-shaped HTTP that the page will make.
-const probe = await ok('config.check')
+const probe = offline ? {} : await ok('config.check')
 const chainsUp = probe.solana?.ok && probe.zenon?.ok
-if (!chainsUp) {
+if (offline) {
+  check('offline bridge checks made no network requests', networkAttempts === 0)
+} else if (!chainsUp) {
   console.log(`\n  -- skipping the chain-backed checks: ${probe.solana?.error ?? ''} ${probe.zenon?.error ?? ''}`)
 } else {
   check('the module reaches Solana over fetch()', probe.solana.ok, `v${probe.solana.version}`)

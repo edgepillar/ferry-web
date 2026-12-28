@@ -310,7 +310,7 @@ async function openBrowser(name, phantomKey = null) {
   const dir = mkdtempSync(join(tmpdir(), `solzen-${name}-`))
   const browser = await puppeteer.launch({
     executablePath: CHROME,
-    headless: 'new',
+    headless: true,
     userDataDir: dir,
     // Mining plasma takes minutes, and CDP's default 180s ceiling applies to
     // every evaluate that overlaps it. The page yields the main thread while it

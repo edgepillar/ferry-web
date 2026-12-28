@@ -18,7 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const ui = join(here, '..')
 const root = join(ui, '..')
 const wasmDir = join(root, 'wasm')
-const outDir = join(ui, 'public')
+const outDir = process.argv[2] === '--out-dir' ? process.argv[3] : join(ui, 'public')
 
 const build = process.env.SOLZEN_BUILD ?? 'dev'
 

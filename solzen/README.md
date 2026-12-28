@@ -125,7 +125,14 @@ their wallet key, and losing it costs at most what they put into one swap.
 
 ## Quick start
 
-Needs Docker, Go 1.24+, Node 20+.
+Use Go 1.27+ and Node 24.12+ on the Node 24 line. Docker is needed for
+the local chains. The UI lockfile also supports Node 22.20+ on the Node 22
+line and Node 25 or later.
+
+For a quick check without starting either chain, run `npm ci` and
+`npm run test:offline` in `ui/`. This builds the bridge with a synthetic
+program ID, checks its call table and storage, and tests the wallet adapter
+against simulated RPC responses. Test output stays separate from the UI build.
 
 ```sh
 # 1. The Solana program: build it, start a local validator, deploy it
@@ -146,7 +153,7 @@ docker exec solzen-validator sh -c '
 cd ../go-zenon && make devnet-up && cd -
 
 # 3. The page
-cd ui && npm install && npm run dev      # http://127.0.0.1:5188
+cd ui && npm ci && npm run dev           # http://127.0.0.1:5188
 ```
 
 `npm run dev` compiles the Go engine to WebAssembly with the deployed program's

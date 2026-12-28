@@ -2,6 +2,9 @@
   "name": "solzen-ui",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "^22.20.0 || ^24.12.0 || >=25"
+  },
   "scripts": {
     "build:wasm": "node scripts/build-wasm.mjs",
     "dev": "npm run build:wasm && vite",
@@ -12,18 +15,24 @@
     "timeout:test": "node scripts/timeout-test.mjs",
     "plasma:test": "node scripts/plasma-test.mjs",
     "smoke": "npm run build:wasm && node scripts/smoke.mjs",
+    "test:offline": "node --test scripts/dependencies.test.mjs && node scripts/smoke.mjs --offline",
     "ui:test": "node scripts/ui-test.mjs",
     "capture:escrow": "node scripts/capture-escrow.mjs"
   },
   "dependencies": {
-    "@solana/web3.js": "^1.98.4",
+    "@solana/web3.js": "^1.99.0",
     "vue": "^3.5.13"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.13",
     "@vitejs/plugin-vue": "^6.0.1",
-    "puppeteer-core": "^24.43.1",
+    "puppeteer-core": "^26.3.0",
     "tailwindcss": "^4.1.13",
-    "vite": "^7.1.5"
+    "vite": "^7.3.8"
+  },
+  "overrides": {
+    "@solana/web3.js": {
+      "jayson": "5.0.0"
+    }
   }
 }
