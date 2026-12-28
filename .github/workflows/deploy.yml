@@ -30,8 +30,8 @@ jobs:
             tree: 8006969c24a3959acc5ff248ada0dffe5e15983a
             lock: 2f3cda3f56f49d11caf853b03092174b3189597f79fc0290b1dd0dc0d6fd82a0
           - target: v2
-            source: 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
-            tree: 9dac925c792502ca53eb2e1b57a132e42fe57e0e
+            source: 348432d48bdad8caf69dd625c8eab9a043a2464d
+            tree: 4b2fdd97a37ae09435746e5c66113c9dc93c465a
             lock: 668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -170,7 +170,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
+          ref: 348432d48bdad8caf69dd625c8eab9a043a2464d
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -179,8 +179,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
-          test "$(git rev-parse HEAD^{tree})" = 9dac925c792502ca53eb2e1b57a132e42fe57e0e
+          test "$(git rev-parse HEAD)" = 348432d48bdad8caf69dd625c8eab9a043a2464d
+          test "$(git rev-parse HEAD^{tree})" = 4b2fdd97a37ae09435746e5c66113c9dc93c465a
           echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum --check
 
       - name: Set up Go
@@ -346,6 +346,73 @@ jobs:
           }
           JS
 
+      - name: Read baseline Solzen sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: edgepillar/ferry-web
+          ref: 99ba3e38a1d591f3c688d7ef243225281425a56e
+          path: baseline
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /solzen/ui/
+            /solzen/wasm/
+      - name: Verify baseline Solzen inputs
+        working-directory: baseline
+        run: |
+          test "$(git rev-parse HEAD)" = 99ba3e38a1d591f3c688d7ef243225281425a56e
+          test "$(git rev-parse HEAD^{tree})" = 6fee100d78fa462747725b323044fbfc00c23cf9
+          echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum -c -
+      - name: Read probe Solzen sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: edgepillar/ferry-web
+          ref: 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
+          path: probe
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /solzen/ui/
+            /solzen/wasm/
+      - name: Verify probe Solzen inputs
+        working-directory: probe
+        run: |
+          test "$(git rev-parse HEAD)" = 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
+          test "$(git rev-parse HEAD^{tree})" = 9dac925c792502ca53eb2e1b57a132e42fe57e0e
+          echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum -c -
+      - name: Check both prior Solzen hashes and the unstamped build
+        env:
+          SOLZEN_PROGRAM: "11111111111111111111111111111111"
+          SOLZEN_BUILD: offline
+        run: |
+          set -euo pipefail
+          test -z "${GOFLAGS:-}"
+          for work in baseline probe
+          do
+            (
+              cd "$work"
+              test -z "$(git status --porcelain)"
+              rev="$(git rev-parse HEAD)"
+              node solzen/ui/scripts/build-wasm.mjs --out-dir "$RUNNER_TEMP/$work"
+              file="$RUNNER_TEMP/$work/solzen.wasm"
+              grep -aqF "vcs.revision=$rev" "$file"
+              grep -aoE 'vcs[.](revision=[0-9a-f]{40}|time=[0-9T:Z-]+|modified=(true|false))' "$file" | sort -u
+              GOFLAGS=-buildvcs=false node solzen/ui/scripts/build-wasm.mjs --out-dir "$RUNNER_TEMP/$work-clean"
+              for out in solzen.wasm wasm_exec.js
+              do
+                cmp "$RUNNER_TEMP/$work-clean/$out" "$GITHUB_WORKSPACE/solzen/ui/dist/$out"
+              done
+              test -z "$(git status --porcelain)"
+            )
+          done
+          if grep -aqF 'vcs.revision=' solzen/ui/dist/solzen.wasm; then exit 1; fi
+          cd "$RUNNER_TEMP"
+          sha256sum --check <<'ORIGINAL'
+          9264af1ab2d3409285ccc3f799be55e94b9a44bf285c807ed66ff707ef19d016  baseline/solzen.wasm
+          a1caade837718895e0f01057ebf8c14fd65313d92c37279c9274591dac448cde  probe/solzen.wasm
+          ORIGINAL
+          echo "Solzen outputs match the patched build without VCS stamping"
+
   programs:
     if: inputs.suite == 'all' || inputs.suite == 'programs'
     name: Solana host and SBF builds
@@ -356,7 +423,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
+          ref: 348432d48bdad8caf69dd625c8eab9a043a2464d
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -367,8 +434,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
-          test "$(git rev-parse HEAD^{tree})" = 9dac925c792502ca53eb2e1b57a132e42fe57e0e
+          test "$(git rev-parse HEAD)" = 348432d48bdad8caf69dd625c8eab9a043a2464d
+          test "$(git rev-parse HEAD^{tree})" = 4b2fdd97a37ae09435746e5c66113c9dc93c465a
 
       - name: Test both programs with the host toolchain
         env:
@@ -478,7 +545,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: edgepillar/ferry-web
-          ref: 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
+          ref: 348432d48bdad8caf69dd625c8eab9a043a2464d
           persist-credentials: false
           path: patched
           sparse-checkout-cone-mode: false
@@ -489,8 +556,8 @@ jobs:
       - name: Verify patched source
         working-directory: patched
         run: |
-          test "$(git rev-parse HEAD)" = 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
-          test "$(git rev-parse HEAD^{tree})" = 9dac925c792502ca53eb2e1b57a132e42fe57e0e
+          test "$(git rev-parse HEAD)" = 348432d48bdad8caf69dd625c8eab9a043a2464d
+          test "$(git rev-parse HEAD^{tree})" = 4b2fdd97a37ae09435746e5c66113c9dc93c465a
           echo "668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf  ui/package-lock.json" | sha256sum -c -
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -592,7 +659,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: edgepillar/ferry-web
-          ref: 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
+          ref: 348432d48bdad8caf69dd625c8eab9a043a2464d
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -620,8 +687,8 @@ jobs:
       - name: Verify all source pins
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
-          test "$(git rev-parse HEAD^{tree})" = 9dac925c792502ca53eb2e1b57a132e42fe57e0e
+          test "$(git rev-parse HEAD)" = 348432d48bdad8caf69dd625c8eab9a043a2464d
+          test "$(git rev-parse HEAD^{tree})" = 4b2fdd97a37ae09435746e5c66113c9dc93c465a
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C node-source rev-parse HEAD)" = ccdbba5e6549245d142faa53acdb5248b87986e1
           test "$(git -C node-source rev-parse HEAD^{tree})" = 1e4257ee9446fc284174c0b7991a7ee71567a897
