@@ -69,6 +69,8 @@ execFileSync(
   [
     'build',
     '-trimpath',
+    // Keep unrelated repository commits out of the browser module.
+    '-buildvcs=false',
     '-ldflags',
     `-s -w -X main.BuildName=${build} -X main.SolProgramID=${program}`,
     '-o',
