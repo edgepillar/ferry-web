@@ -30,8 +30,8 @@ jobs:
             tree: 8006969c24a3959acc5ff248ada0dffe5e15983a
             lock: 2f3cda3f56f49d11caf853b03092174b3189597f79fc0290b1dd0dc0d6fd82a0
           - target: v2
-            source: b9be351639fd28f80a758609355a5627d5aaa3ce
-            tree: d91cd321a7ecfdaeb5828235d02f9e1c3f58e689
+            source: 99ba3e38a1d591f3c688d7ef243225281425a56e
+            tree: 6fee100d78fa462747725b323044fbfc00c23cf9
             lock: 668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -170,7 +170,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: b9be351639fd28f80a758609355a5627d5aaa3ce
+          ref: 99ba3e38a1d591f3c688d7ef243225281425a56e
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -179,8 +179,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = b9be351639fd28f80a758609355a5627d5aaa3ce
-          test "$(git rev-parse HEAD^{tree})" = d91cd321a7ecfdaeb5828235d02f9e1c3f58e689
+          test "$(git rev-parse HEAD)" = 99ba3e38a1d591f3c688d7ef243225281425a56e
+          test "$(git rev-parse HEAD^{tree})" = 6fee100d78fa462747725b323044fbfc00c23cf9
           echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum --check
 
       - name: Set up Go
@@ -356,7 +356,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: b9be351639fd28f80a758609355a5627d5aaa3ce
+          ref: 99ba3e38a1d591f3c688d7ef243225281425a56e
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -367,8 +367,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = b9be351639fd28f80a758609355a5627d5aaa3ce
-          test "$(git rev-parse HEAD^{tree})" = d91cd321a7ecfdaeb5828235d02f9e1c3f58e689
+          test "$(git rev-parse HEAD)" = 99ba3e38a1d591f3c688d7ef243225281425a56e
+          test "$(git rev-parse HEAD^{tree})" = 6fee100d78fa462747725b323044fbfc00c23cf9
 
       - name: Test both programs with the host toolchain
         env:
@@ -433,7 +433,7 @@ jobs:
           git diff --exit-code --quiet
 
   reproduce:
-    if: inputs.suite == 'reproduce'
+    if: inputs.suite == 'reproduce' || inputs.suite == 'all'
     name: Compare pinned V2 builds
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -474,6 +474,24 @@ jobs:
           test "$(git rev-parse HEAD)" = b9be351639fd28f80a758609355a5627d5aaa3ce
           test "$(git rev-parse HEAD^{tree})" = d91cd321a7ecfdaeb5828235d02f9e1c3f58e689
           echo "668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf  ui/package-lock.json" | sha256sum -c -
+      - name: Read patched V2 tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: edgepillar/ferry-web
+          ref: 99ba3e38a1d591f3c688d7ef243225281425a56e
+          persist-credentials: false
+          path: patched
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/solzen/
+            !/program/
+      - name: Verify patched source
+        working-directory: patched
+        run: |
+          test "$(git rev-parse HEAD)" = 99ba3e38a1d591f3c688d7ef243225281425a56e
+          test "$(git rev-parse HEAD^{tree})" = 6fee100d78fa462747725b323044fbfc00c23cf9
+          echo "668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf  ui/package-lock.json" | sha256sum -c -
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -499,7 +517,7 @@ jobs:
           set -euo pipefail
           git config --global url."https://github.com/".insteadOf ssh://git@github.com/
           test -z "${GOFLAGS:-}"
-          for work in one two
+          for work in one two patched
           do
             (
               cd "$work"
@@ -549,9 +567,11 @@ jobs:
           do
             GOFLAGS=-buildvcs=false build_both "$work"
           done
+          build_both patched
           for mode in dist-dev dist
           do
             diff -qr "one/$mode" "two/$mode"
+            diff -qr "one/$mode" "patched/$mode"
             if grep -aqF 'vcs.revision=' "one/$mode/ferry.wasm"; then exit 1; fi
             (cd one && sha256sum "$mode"/{ferry.wasm,index.html,wasm_exec.js})
             (cd one && find "$mode" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
