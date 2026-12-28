@@ -99,6 +99,7 @@ def run_case(label, args, marker="all checks passed", limit=540):
     global STAGE
     STAGE = label
     report("start", label)
+    first = rpc(8899, "getSlot")
     log = PRIVATE / (label + ".log")
     with log.open("xb") as stream:
         p = sp.Popen(args, cwd=UI, stdout=stream, stderr=sp.STDOUT, start_new_session=True)
@@ -107,6 +108,8 @@ def run_case(label, args, marker="all checks passed", limit=540):
         finally:
             stop(p)
     raw = log.read_text(errors="replace")
+    earliest = rpc(8899, "getFirstAvailableBlock")
+    report("history", label, "first", earliest, "start", first, "end", rpc(8899, "getSlot"))
     checks = len(re.findall(r"(?m)^ *ok +", raw))
     failures = len(re.findall(r"(?m)^ *FAIL +", raw))
     if label.endswith("-plasma"):
@@ -123,6 +126,7 @@ def run_case(label, args, marker="all checks passed", limit=540):
                 if state == "FAIL":
                     report("plasma-check", index)
         raise RuntimeError("case failed")
+    require(earliest <= first)
     if label == "program-state":
         checks = raw.count("\n") - 1
         require(checks == 2)
@@ -201,8 +205,10 @@ def pricing(dynamic):
 def launch_validator():
     global STAGE
     STAGE = "solana"
+    # A closed escrow can only be resolved through the validator's history.
+    # Keep the first leg available while the second chain confirms or expires.
     args = [ROOT / "solana-release/bin/solana-test-validator", "--ledger", PRIVATE / "ledger",
-            "--bind-address", "127.0.0.1", "--rpc-port", "8899", "--log"]
+            "--bind-address", "127.0.0.1", "--rpc-port", "8899", "--limit-ledger-size", "1000000", "--log"]
     for name in ("ferry", "solzen"):
         program = ROOT / f"build-{name}_htlc/out/{name}_htlc.so"
         args.extend(["--bpf-program", PRIVATE / (name + ".json"), program])
