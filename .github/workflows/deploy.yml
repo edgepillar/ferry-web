@@ -7,7 +7,7 @@ on:
       suite:
         description: Select the dependency checks to run
         type: choice
-        options: [all, programs, solzen, reproduce]
+        options: [all, programs, solzen, reproduce, isolated]
         default: all
 
 permissions:
@@ -577,3 +577,165 @@ jobs:
             (cd one && find "$mode" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
           done
           echo "V2 output trees match without VCS stamping"
+
+  isolated:
+    if: inputs.suite == 'isolated'
+    name: Isolated Solana and Zenon validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - name: Read the pinned application and program sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: edgepillar/ferry-web
+          ref: 99ba3e38a1d591f3c688d7ef243225281425a56e
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /program/Cargo.*
+            /program/src/
+            /solzen/program/Cargo.*
+            /solzen/program/src/
+            /solzen/ui/
+            /solzen/wasm/
+      - name: Read the matching Zenon devnet
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zenon-network/go-zenon
+          ref: ccdbba5e6549245d142faa53acdb5248b87986e1
+          persist-credentials: false
+          path: node-source
+      - name: Read the test driver at this run's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: driver
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/qualification/
+          persist-credentials: false
+      - name: Verify all source pins
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 99ba3e38a1d591f3c688d7ef243225281425a56e
+          test "$(git rev-parse HEAD^{tree})" = 6fee100d78fa462747725b323044fbfc00c23cf9
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C node-source rev-parse HEAD)" = ccdbba5e6549245d142faa53acdb5248b87986e1
+          test "$(git -C node-source rev-parse HEAD^{tree})" = 1e4257ee9446fc284174c0b7991a7ee71567a897
+          test ! -e solzen/program/target
+          echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum -c -
+          echo "ae6392f6c1803453faeac2526974e0a5dcbfb47e9a2a3d749c9d2f4b3575296a  solzen/wasm/go.mod" | sha256sum -c -
+          echo "db699b768dc6032860a0a0908d881c1b1836e6745149d2069c452946bf2126e9  solzen/wasm/go.sum" | sha256sum -c -
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Record tool versions
+        run: |
+          go version
+          node --version
+          npm --version
+
+      - name: Prepare node and application binaries
+        env:
+          GOWORK: "off"
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly -buildvcs=false
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/isolated"
+          mkdir -p "$RUNNER_TEMP/isolated/fixture/solzen/bin"
+          cp -R solzen/ui solzen/wasm "$RUNNER_TEMP/isolated/fixture/solzen/"
+          (cd node-source && go build -trimpath -o "$RUNNER_TEMP/znnd" ./cmd/znnd && go mod verify && git diff --exit-code --quiet)
+          sha256sum "$RUNNER_TEMP/znnd"
+          (cd "$RUNNER_TEMP/isolated/fixture/solzen/wasm" && go build -o ../bin/devnet-wallet ./cmd/devnet-wallet &&
+            go build -o ../bin/solzen . && go build -o ../bin/powpaths ./cmd/powpaths &&
+            GOOS=js GOARCH=wasm go build -trimpath -o "$RUNNER_TEMP/bridge.wasm" . && go mod verify)
+          (cd "$RUNNER_TEMP/isolated/fixture/solzen/ui" && npm ci --ignore-scripts --no-audit --no-fund)
+          google-chrome --version
+          cp driver/.github/qualification/check-programs.mjs "$RUNNER_TEMP/isolated/fixture/solzen/ui/"
+          git diff --exit-code --quiet
+      - name: Test both programs with the host toolchain
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/host-target
+        run: |
+          rustup toolchain install 1.91.0 --profile minimal --no-self-update
+          rustc +1.91.0 --version
+          for manifest in program/Cargo.toml solzen/program/Cargo.toml
+          do
+            cargo +1.91.0 fetch --locked --manifest-path "$manifest"
+            cargo +1.91.0 metadata --frozen --format-version 1 --manifest-path "$manifest" > /dev/null
+            cargo +1.91.0 test --frozen --manifest-path "$manifest"
+            cargo +1.91.0 build --frozen --lib --release --manifest-path "$manifest"
+          done
+          git diff --exit-code --quiet
+
+      - name: Verify Agave and platform tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            local url="$1" file="$2" size="$3" digest="$4"
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 \
+              --max-filesize "$size" "$url" -o "$file"
+            test "$(stat -c %s "$file")" = "$size"
+            echo "$digest  $file" | sha256sum --check
+          }
+          fetch https://github.com/anza-xyz/agave/releases/download/v3.1.14/solana-release-x86_64-unknown-linux-gnu.tar.bz2 \
+            agave.tar.bz2 215235690 06f97c065cc977cbec2f13ffc9bc9d3b92fef485431fcb370a269de69532ef51
+          fetch https://github.com/anza-xyz/platform-tools/releases/download/v1.52/platform-tools-linux-x86_64.tar.bz2 \
+            platform.tar.bz2 519270959 8b3861e93daf085ec12b65c4fac374d9bec4587a3de16871da6b08ab0c1d907e
+          tar -xjf agave.tar.bz2 solana-release/bin/cargo-build-sbf solana-release/bin/platform-tools-sdk solana-release/bin/solana-test-validator
+          tools="$RUNNER_TEMP/solana-release/bin/platform-tools-sdk/sbf/dependencies/platform-tools"
+          mkdir -p "$tools"
+          tar -xjf platform.tar.bz2 -C "$tools"
+          "$tools/rust/bin/rustc" --version
+          solana-release/bin/cargo-build-sbf --version
+
+      - name: Build both SBF libraries from frozen inputs
+        env:
+          RUSTUP_TOOLCHAIN: 1.91.0
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          for input in program solzen/program
+          do
+            name=ferry_htlc
+            if [ "$input" = solzen/program ]; then name=solzen_htlc; fi
+            work="$RUNNER_TEMP/build-$name"
+            mkdir -p "$work/out"
+            cp -R "$input"/{src,Cargo.toml,Cargo.lock} "$work/"
+            (
+              cd "$work"
+              "$RUNNER_TEMP/solana-release/bin/cargo-build-sbf" --offline --skip-tools-install \
+                --sbf-out-dir "$work/out" -- --frozen 2>&1 | tee build.log
+              if grep -Eiq 'stack offset .*exceeded|exceeded max offset|error:|undefined symbol' build.log; then exit 1; fi
+              test -s "out/$name.so"
+              sha256sum "out/$name.so"
+            )
+            cmp "$input/Cargo.lock" "$work/Cargo.lock"
+          done
+          git diff --exit-code --quiet
+      - name: Check the program bytes and run with no external interfaces
+        run: |
+          set -euo pipefail
+          echo "06d5440fe434d3867f08538aa60c730fb7663a07a28a17de7f685b99d279e579  $RUNNER_TEMP/build-ferry_htlc/out/ferry_htlc.so" | sha256sum -c -
+          echo "161e6056d6203b705711b2c061aa7f673422c27259dd7d130dd9db58d906b678  $RUNNER_TEMP/build-solzen_htlc/out/solzen_htlc.so" | sha256sum -c -
+          sudo unshare --net --pid --fork --kill-child=SIGKILL --mount-proc bash -eu -c '
+            ip link set lo up
+            for n in 10 11 12 13 14; do ip addr add "172.30.0.$n/32" dev lo; done
+            exec setpriv --reuid="$1" --regid="$2" --init-groups env -i \
+              PATH="$3" HOME="$4" RUNNER_TEMP="$5" GOTOOLCHAIN=local GOWORK=off GOPROXY=off \
+              GOFLAGS="-mod=readonly -buildvcs=false" CHROME_PATH="$6" \
+              SOLZEN_SHORT_SECONDS=210 SOLZEN_LONG_SECONDS=355 \
+              python3 -B driver/.github/qualification/isolated.py
+          ' isolated "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$RUNNER_TEMP" "$(command -v google-chrome)"
+          git diff --quiet
+          git -C node-source diff --quiet
