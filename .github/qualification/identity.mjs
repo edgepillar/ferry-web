@@ -97,6 +97,110 @@ async function inspect(id) {
   return check.solana.program
 }
 
+// Exercise the actual browser builds on the disposable validator. Keep
+// generated IDs and all browser diagnostics inside the isolated job.
+import puppeteer from 'puppeteer-core'
+import {extname} from 'node:path'
+import {readdirSync} from 'node:fs'
+import {createServer} from 'node:http'
+
+async function browserChecks(name, fixed, alternate) {
+  const project = join(work, 'fixture')
+  const ferry = name === 'ferry'
+  const addr = ferry ? 'FERRY_SOL_PROGRAM' : 'SOLZEN_PROGRAM'
+  const chain = ferry ? 'FERRY_SOL_GENESIS' : 'SOLZEN_GENESIS'
+  const args = ferry ? ['scripts/build.mjs', '--dev'] : ['solzen/ui/scripts/build-wasm.mjs']
+  const pins = {[chain]: genesis, [addr]: fixed}
+  // Test-only genesis comes from the disposable validator. Release pins must
+  // come from independent records.
+  const build = values => spawnSync(process.execPath, args, {
+    cwd: project, env: {...process.env, ...values}, encoding: 'utf8', timeout: 90000,
+  })
+  for (const [values, marker] of [
+    [{[chain]: genesis}, 'requires explicit'],
+    [{...pins, [addr]: 'bad'}, 'canonical'],
+    [{...pins, [chain]: 'bad'}, 'canonical'],
+    [{...pins, [addr]: PublicKey.default.toBase58()}, 'canonical'],
+  ]) {
+    const refused = build(values)
+    assert.equal(refused.status, 1)
+    assert.ok(refused.stderr.includes(marker))
+  }
+  console.log('ok', name, 'build pin checks')
+  const output = build(pins)
+  assert.equal(output.status, 0)
+  if (!ferry) execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build'], {stdio: 'pipe'})
+  const baseDir = join(project, ferry ? 'dist-dev' : 'solzen/ui/dist')
+  const types = {'.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css',
+    '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'}
+  const files = new Map()
+  for (const file of readdirSync(baseDir, {recursive: true})) {
+    const type = types[extname(file)]
+    if (type) files.set('/' + file, [type, readFileSync(join(baseDir, file))])
+  }
+  console.log('ok', name, 'pinned build')
+  const server = createServer((request, response) => {
+    const resource = new URL(request.url, 'http://127.0.0.1').pathname
+    const file = files.get(resource === '/' ? '/index.html' : resource)
+    if (!file) return response.writeHead(404).end()
+    response.writeHead(200, {'Content-Type': file[0], 'Content-Length': file[1].length}).end(file[1])
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const browser = await puppeteer.launch({executablePath: process.env.CHROME_PATH, headless: true,
+    pipe: true, args: ['--disable-extensions', '--disable-background-networking']})
+  try {
+    const page = await browser.newPage()
+    const failures = []
+    page.on('pageerror', () => failures.push('page error'))
+    await page.setViewport({width: 1280, height: 1000})
+    const text = (s) => page.waitForFunction(needle => document.body.innerText.includes(needle),
+      {timeout: 20000}, s)
+    const click = async (label) => {
+      await page.waitForFunction(wanted => [...document.querySelectorAll('button')].some(
+        b => !b.matches(':disabled') && b.innerText.trim() === wanted), {timeout: 20000}, label)
+      await page.evaluate(wanted => [...document.querySelectorAll('button')].find(
+        b => !b.matches(':disabled') && b.innerText.trim() === wanted).click(), label)
+    }
+    const selector = ferry ? '#ns-solprog' : '#solzen-program'
+    const change = async value => {
+      await page.$eval(selector, (input, next) => {
+        input.value = next
+        input.dispatchEvent(new Event('input', {bubbles: true}))
+      }, value)
+      await page.waitForFunction(() => !document.body.innerText.includes('RPC observation only.'))
+    }
+    await page.goto('http://127.0.0.1:' + server.address().port + '/', {waitUntil: 'domcontentloaded'})
+    await page.waitForFunction(() => globalThis.ferryWasm?.ready || !!globalThis.solzen)
+    await click('Nodes')
+    await page.waitForSelector(selector)
+    if (ferry) await click('Check Solana program')
+    await text('Matches the build pins at this slot.')
+    await text('No upgrade authority in this snapshot.')
+    await text('Expected program · ' + fixed)
+    await text('Expected genesis · ' + genesis)
+    console.log('ok', name, 'browser matched')
+    await change(alternate)
+    await click(ferry ? 'Check Solana program' : 'Save')
+    await text('Build check failed')
+    await text('program ID mismatch')
+    await text('Upgrade authority present · ' + authority.toBase58())
+    assert.ok(!(await page.evaluate(() => document.body.innerText.includes('Matches the build pins'))))
+    console.log('ok', name, 'browser authority warning')
+    await change(key(other, 'fixed').toBase58())
+    await click(ferry ? 'Check Solana program' : 'Save')
+    await text('Bytes differ from the')
+    await text('program ID mismatch')
+    await change('bad')
+    await click(ferry ? 'Check Solana program' : 'Save')
+    await text('set a valid Solana program ID')
+    assert.deepEqual(failures, [])
+    console.log('ok', name, 'browser invalidated stale observations')
+  } finally {
+    await browser.close()
+    server.close()
+  }
+}
+
 for (const kind of ['default', 'fixed', 'managed', 'padded', 'other']) {
   const cross = kind === 'other'
   const id = cross ? key(other, 'fixed') : key(mode, kind)
@@ -112,7 +216,11 @@ for (const kind of ['default', 'fixed', 'managed', 'padded', 'other']) {
   assert.equal(pair[1].data[12], Number(!!auth))
   if (auth) assert.equal(new PublicKey(pair[1].data.subarray(13, 45)).toBase58(), auth)
   const reason = auth ? 'upgrade authority is present' : kind === 'fixed' ? '' : 'program bytes do not match'
-  for (const result of [native(id, reason ? 1 : 0, reason), await inspect(id)]) {
+  const observation = await inspect(id)
+  assert.equal(observation.deploymentStatus, 'unbound')
+  const command = native(id, reason ? 1 : 0, reason)
+  assert.equal(command.deploymentStatus, reason ? 'rejected' : 'matched')
+  for (const result of [command, observation]) {
     assert.ok(result.ok && result.executable && result.slot > 0)
     assert.equal(result.owner, loader.toBase58())
     assert.equal(result.address, id.toBase58())
@@ -133,5 +241,6 @@ native(fixed, 1, 'cluster genesis mismatch', {EXPECTED_GENESIS_HASH: authority.t
 native(fixed, 1, 'reviewed build digest', {EXPECTED_PROGRAM_SHA256: digest(bytes(other))})
 native(fixed, 1, 'set SOLANA_RPC_URL', {EXPECTED_PROGRAM_ID: ''})
 console.log('ok', mode, 'negative pins')
+await browserChecks(mode, fixed.toBase58(), key(mode, 'managed').toBase58())
 console.log('identity checks complete')
 process.exit(0)

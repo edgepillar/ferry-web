@@ -30,8 +30,8 @@ jobs:
             tree: 8006969c24a3959acc5ff248ada0dffe5e15983a
             lock: 2f3cda3f56f49d11caf853b03092174b3189597f79fc0290b1dd0dc0d6fd82a0
           - target: v2
-            source: 8627162c92eae8118fac2de04d776eeea17b528b
-            tree: 6676415fd08296ef5c102678a226bf78359feab7
+            source: 4ad8bd4257d376cc123df16f02767902a36d6add
+            tree: 903f0acea519aa4649bc17c64413ddf1915eaefe
             lock: 668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -185,7 +185,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: 8627162c92eae8118fac2de04d776eeea17b528b
+          ref: 4ad8bd4257d376cc123df16f02767902a36d6add
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -194,8 +194,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = 8627162c92eae8118fac2de04d776eeea17b528b
-          test "$(git rev-parse HEAD^{tree})" = 6676415fd08296ef5c102678a226bf78359feab7
+          test "$(git rev-parse HEAD)" = 4ad8bd4257d376cc123df16f02767902a36d6add
+          test "$(git rev-parse HEAD^{tree})" = 903f0acea519aa4649bc17c64413ddf1915eaefe
           echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum --check
 
       - name: Set up Go
@@ -476,7 +476,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: 8627162c92eae8118fac2de04d776eeea17b528b
+          ref: 4ad8bd4257d376cc123df16f02767902a36d6add
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -487,8 +487,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = 8627162c92eae8118fac2de04d776eeea17b528b
-          test "$(git rev-parse HEAD^{tree})" = 6676415fd08296ef5c102678a226bf78359feab7
+          test "$(git rev-parse HEAD)" = 4ad8bd4257d376cc123df16f02767902a36d6add
+          test "$(git rev-parse HEAD^{tree})" = 903f0acea519aa4649bc17c64413ddf1915eaefe
 
       - name: Test both programs with the host toolchain
         env:
@@ -712,7 +712,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: edgepillar/ferry-web
-          ref: 8627162c92eae8118fac2de04d776eeea17b528b
+          ref: 4ad8bd4257d376cc123df16f02767902a36d6add
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -723,6 +723,8 @@ jobs:
             /solzen/ui/
             /solzen/wasm/
             /wasm/
+            /ui/
+            /scripts/
       - name: Read the matching Zenon devnet
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -741,8 +743,8 @@ jobs:
       - name: Verify all source pins
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 8627162c92eae8118fac2de04d776eeea17b528b
-          test "$(git rev-parse HEAD^{tree})" = 6676415fd08296ef5c102678a226bf78359feab7
+          test "$(git rev-parse HEAD)" = 4ad8bd4257d376cc123df16f02767902a36d6add
+          test "$(git rev-parse HEAD^{tree})" = 903f0acea519aa4649bc17c64413ddf1915eaefe
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C node-source rev-parse HEAD)" = ccdbba5e6549245d142faa53acdb5248b87986e1
           test "$(git -C node-source rev-parse HEAD^{tree})" = 1e4257ee9446fc284174c0b7991a7ee71567a897
@@ -780,6 +782,10 @@ jobs:
           cp -R solzen/ui solzen/wasm "$RUNNER_TEMP/isolated/fixture/solzen/"
           (cd solzen/wasm && go test -count=1 ./cmd/powpaths && go vet ./cmd/powpaths)
           if [ "${{ matrix.lane }}" = "identity" ]; then
+            echo "668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf  ui/package-lock.json" | sha256sum -c -
+            cp -R ui wasm scripts "$RUNNER_TEMP/isolated/fixture/"
+            git config --global url."https://github.com/".insteadOf ssh://git@github.com/
+            (cd "$RUNNER_TEMP/isolated/fixture/ui" && npm_config_allow_git=all npm ci --ignore-scripts --no-audit --no-fund)
             cmp wasm/sol/program.go solzen/wasm/sol/program.go
             cmp wasm/sol/program_test.go solzen/wasm/sol/program_test.go
             for source in wasm solzen/wasm
@@ -806,9 +812,9 @@ jobs:
             exit 0
           fi
           if [ "${{ matrix.lane }}" != "identity" ]; then
-          (cd "$RUNNER_TEMP/isolated/fixture/solzen/wasm" && go build -o ../bin/devnet-wallet ./cmd/devnet-wallet &&
-            go build -o ../bin/solzen . && go build -o ../bin/powpaths ./cmd/powpaths &&
-            GOOS=js GOARCH=wasm go build -trimpath -o "$RUNNER_TEMP/bridge.wasm" . && go mod verify)
+            (cd "$RUNNER_TEMP/isolated/fixture/solzen/wasm" && go build -o ../bin/devnet-wallet ./cmd/devnet-wallet &&
+              go build -o ../bin/solzen . && go build -o ../bin/powpaths ./cmd/powpaths &&
+              GOOS=js GOARCH=wasm go build -trimpath -o "$RUNNER_TEMP/bridge.wasm" . && go mod verify)
           fi
           (cd "$RUNNER_TEMP/isolated/fixture/solzen/ui" && npm ci --ignore-scripts --no-audit --no-fund)
           google-chrome --version
