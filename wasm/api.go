@@ -362,6 +362,7 @@ var routes map[string]handler
 func init() {
 	routes = map[string]handler{
 		"config":       handleConfig,
+		"solProgram":   handleSolProgram,
 		"list":         handleList,
 		"create":       handleCreate,
 		"get":          handleGet,
@@ -449,6 +450,19 @@ func withManager[T any](a *API, body []byte, req *T, settings func(*T) Settings)
 
 type configReq struct {
 	Settings Settings `json:"settings"`
+}
+
+// Only fetch the full program when the user explicitly requests it.
+func handleSolProgram(ctx context.Context, a *API, body []byte) (any, error) {
+	var req configReq
+	mgr, err := withManager(a, body, &req, func(r *configReq) Settings { return r.Settings })
+	if err != nil {
+		return nil, err
+	}
+	if mgr.Sol == nil {
+		return nil, errors.New("set a Solana RPC URL to check this program")
+	}
+	return mgr.Sol.InspectProgram(ctx, req.Settings.solProgram())
 }
 
 func handleConfig(ctx context.Context, a *API, body []byte) (any, error) {

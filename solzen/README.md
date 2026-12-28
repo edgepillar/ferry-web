@@ -448,25 +448,13 @@ Nothing here has been used with real money, on any mainnet.
    uses come from a `-tags fastclock` build with the two creation-time minimums
    lowered, because a real pair is four hours apart at the closest. Nobody has watched a swap expire
    under a mouse, and no swap with real deadlines has ever been left to run out.
-8. **Nothing verifies that the program at that address is this source.** The page
-   checks the program id is deployed and executable, and it reports whether the
-   program is still upgradeable and by whom — but it cannot check what the
-   program *contains*. On a real network the address would have to come with a
-   reproducible build somebody had checked; the Docker image here pins both
-   halves of the toolchain so that such a build is possible, but nobody has done
-   it. `program/target/deploy/solzen_htlc-keypair.json` is committed so the
-   default works out of the box; it fixes the address, and it is a devnet
-   program with no authority over anything.
-
-   **The deployment here is upgradeable**, which the Nodes panel now says out
-   loud. That is the right default for a chain that gets reset every morning and
-   the wrong one for any chain with money on it: an upgradeable program's code —
-   and so the terms of every escrow already funded under it — can be replaced by
-   whoever holds its upgrade authority. A real deployment ends with
-   `--final`, or a later `solana program set-upgrade-authority --final`, and
-   until it does, reading this source tells you nothing about what will run.
-   There is no counterpart to this on ferry's Bitcoin leg: a P2SH address *is*
-   its contract and cannot be edited afterwards.
+8. **There is no approved release deployment.** Nodes checks the loader,
+   ProgramData address, upgrade authority and allocated program bytes at a
+   finalized slot. It compares the bytes with the Solzen test build. The
+   bundled address is for development. A matching digest alone establishes
+   neither the cluster nor the intended deployment. An authority can replace
+   the program after a check. See the [read-only verification procedure](../docs/SOLANA-PROGRAMS.md)
+   for the exact pins, assumptions and remaining release requirements.
 
 ### What porting this into ferry-web would take
 

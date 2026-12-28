@@ -14,7 +14,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -50,8 +49,10 @@ type rpcError struct {
 }
 
 type rpcResponse struct {
-	Result json.RawMessage `json:"result"`
-	Error  *rpcError       `json:"error"`
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  json.RawMessage `json:"result"`
+	Error   *rpcError       `json:"error"`
 }
 
 // NodeError is an error the RPC node reported.
@@ -95,6 +96,9 @@ func (c *Client) call(ctx context.Context, out any, method string, params ...any
 	var r rpcResponse
 	if err := json.Unmarshal(resp.Body, &r); err != nil {
 		return fmt.Errorf("%s: the node's reply is not JSON-RPC: %s", method, truncate(resp.Text(), 200))
+	}
+	if (method == "getMultipleAccounts" || method == "getGenesisHash") && (r.JSONRPC != "2.0" || string(r.ID) != "1") {
+		return fmt.Errorf("invalid JSON-RPC envelope for %s", method)
 	}
 	if r.Error != nil {
 		return &NodeError{Method: method, Code: r.Error.Code, Message: r.Error.Message}
@@ -246,114 +250,8 @@ const (
 	loaderV1          = "BPFLoader1111111111111111111111111111111111"
 )
 
-// ProgramInfo is what can be established about a deployed program without
-// reading its bytecode.
-type ProgramInfo struct {
-	Address string `json:"address"`
-	Owner   string `json:"owner"`
-	// Executable is false for an account that is not a program at all -- a
-	// keypair address somebody pasted, or a deploy that never happened.
-	Executable bool `json:"executable"`
-	// Upgradeable is true when someone can still replace this program's code.
-	Upgradeable bool `json:"upgradeable"`
-	// Authority is who that someone is, empty when nobody can.
-	Authority string `json:"authority,omitempty"`
-	// Problem is why the two fields above could not be established, when they
-	// could not. They are then meaningless rather than false, in the same way
-	// SwapAddressStatus.PlasmaKnown works on the Zenon side: "nobody can change
-	// this program" is not a thing to say because a call failed.
-	Problem string `json:"problem,omitempty"`
-}
-
-// Program reports what is at a program id.
-//
-// Executability is checked rather than assumed from the account existing, and
-// upgradeability is read rather than hoped for. The second is the one that
-// matters and has no counterpart on a chain with scripts: a Bitcoin P2SH
-// address IS its contract and cannot be edited afterwards, whereas an
-// upgradeable Solana program can have its code -- and therefore the terms of
-// every escrow already funded under it -- replaced by whoever holds its
-// authority. That is a property of the deployment, not of this source, so
-// reading this source tells a user nothing about it.
-func (c *Client) Program(ctx context.Context, programID Pubkey) (*ProgramInfo, error) {
-	acc, err := c.Account(ctx, programID)
-	if err != nil {
-		return nil, err
-	}
-	info := &ProgramInfo{
-		Address:    programID.String(),
-		Owner:      acc.Owner,
-		Executable: acc.Executable,
-	}
-	if !acc.Executable {
-		info.Problem = "this account is not executable, so it is not a program"
-		return info, nil
-	}
-	switch acc.Owner {
-	case loaderV1, loaderV2:
-		// These loaders have no upgrade path at all.
-		return info, nil
-	case loaderUpgradeable:
-	default:
-		info.Problem = fmt.Sprintf("owned by %s, which is not a known BPF loader", acc.Owner)
-		return info, nil
-	}
-
-	// Under the upgradeable loader the program account is a 36-byte stub:
-	// a 4-byte little-endian enum (2 = Program) then the programdata address.
-	raw, derr := decodeAccountData(acc)
-	if derr != nil {
-		info.Problem = derr.Error()
-		return info, nil
-	}
-	if len(raw) < 36 || binary.LittleEndian.Uint32(raw[0:4]) != 2 {
-		info.Problem = "the program account is not the shape the upgradeable loader writes"
-		return info, nil
-	}
-	var programData Pubkey
-	copy(programData[:], raw[4:36])
-
-	pd, perr := c.Account(ctx, programData)
-	if perr != nil {
-		info.Problem = fmt.Sprintf("could not read the program's data account %s: %v", programData, perr)
-		return info, nil
-	}
-	pdRaw, derr := decodeAccountData(pd)
-	if derr != nil {
-		info.Problem = derr.Error()
-		return info, nil
-	}
-	// ProgramData: a 4-byte enum (3), an 8-byte deployed slot, then an Option
-	// whose first byte is 0 for None -- which is what `--final` leaves behind
-	// and the only state in which nobody can change the code.
-	if len(pdRaw) < 13 || binary.LittleEndian.Uint32(pdRaw[0:4]) != 3 {
-		info.Problem = "the program data account is not the shape the upgradeable loader writes"
-		return info, nil
-	}
-	if pdRaw[12] == 0 {
-		return info, nil
-	}
-	if len(pdRaw) < 45 {
-		info.Problem = "the program data account claims an upgrade authority and does not carry one"
-		return info, nil
-	}
-	var authority Pubkey
-	copy(authority[:], pdRaw[13:45])
-	info.Upgradeable = true
-	info.Authority = authority.String()
-	return info, nil
-}
-
-func decodeAccountData(acc *accountValue) ([]byte, error) {
-	if len(acc.Data) < 1 {
-		return nil, fmt.Errorf("the node returned an account with no data")
-	}
-	raw, err := base64.StdEncoding.DecodeString(acc.Data[0])
-	if err != nil {
-		return nil, fmt.Errorf("the node returned data that is not base64: %w", err)
-	}
-	return raw, nil
-}
+// ReferenceSHA256 identifies the Ferry test build documented in docs/SOLANA-PROGRAMS.md.
+const ReferenceSHA256 = "06d5440fe434d3867f08538aa60c730fb7663a07a28a17de7f685b99d279e579"
 
 type signatureInfo struct {
 	Signature string  `json:"signature"`

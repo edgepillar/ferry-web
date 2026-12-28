@@ -29,6 +29,21 @@ import type {
 import type {NostrEvent} from './nostr'
 import {wasmCall} from './wasm'
 
+export interface ProgramObservation {
+  address: string
+  genesis: string
+  owner: string
+  slot: number
+  programData?: string
+  deploymentSlot: number
+  upgradeable: boolean
+  authority: string
+  codeBytes: number
+  codeSha256: string
+  referenceSha256: string
+  codeMatches: boolean
+}
+
 /**
  * The operations this app can perform: one method per entry in the Go call
  * table, each a call into the WebAssembly module running in this page rather
@@ -41,6 +56,7 @@ import {wasmCall} from './wasm'
  */
 export const api = {
   config: (settings: Settings) => wasmCall<Config>('config', {settings}),
+  solProgram: (settings: Settings) => wasmCall<ProgramObservation>('solProgram', {settings}),
 
   list: (view: 'active' | 'history') => wasmCall<Swap[]>('list', {view}),
 

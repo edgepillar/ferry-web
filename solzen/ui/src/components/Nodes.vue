@@ -1,37 +1,61 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import { call } from '../core/engine.js'
 
 const config = ref({ solanaUrl: '', zenonUrl: '', solProgram: '' })
 const probe = ref(null)
 const busy = ref(false)
 const error = ref('')
+const dirty = ref(false)
+let request = 0
+watch(config, () => {
+  request++
+  probe.value = null
+  dirty.value = true
+  error.value = ''
+}, { deep: true, flush: 'sync' })
 
 const emit = defineEmits(['changed'])
 
 onMounted(async () => {
-  config.value = await call('config.get')
-  await check()
+  busy.value = true
+  try {
+    config.value = await call('config.get')
+    dirty.value = false
+    await check()
+  } catch {
+    error.value = 'Could not load node settings.'
+  } finally {
+    busy.value = false
+  }
 })
 
 async function save() {
+  busy.value = true
   error.value = ''
   try {
     config.value = await call('config.set', { ...config.value })
+    dirty.value = false
     emit('changed', config.value)
     await check()
   } catch (e) {
     error.value = String(e.message ?? e)
+  } finally {
+    busy.value = false
   }
 }
 
 async function check() {
+  if (dirty.value) return
+  const current = ++request
+  probe.value = null
   busy.value = true
   error.value = ''
   try {
-    probe.value = await call('config.check')
-  } catch (e) {
-    error.value = String(e.message ?? e)
+    const result = await call('config.check')
+    if (current === request) probe.value = result
+  } catch {
+    if (current === request) error.value = 'Could not check the saved nodes.'
   } finally {
     busy.value = false
   }
@@ -44,7 +68,7 @@ defineExpose({ config, check })
   <section class="border border-line rounded bg-panel p-4 space-y-3">
     <header class="flex items-baseline justify-between">
       <h2 class="text-fg">Nodes</h2>
-      <button class="text-[11px] text-dim hover:text-fg" :disabled="busy" @click="check">
+      <button class="text-[11px] text-dim hover:text-fg" :disabled="busy || dirty" @click="check">
         {{ busy ? 'checking…' : 'check' }}
       </button>
     </header>
@@ -56,22 +80,25 @@ defineExpose({ config, check })
       and znn-cli use. Same node, different endpoint.
     </p>
 
-    <label class="block">
-      <span class="text-dim text-[11px] uppercase tracking-wider">Solana RPC</span>
-      <input v-model="config.solanaUrl" class="w-full bg-panel-2 border border-line rounded px-2 py-1.5 mt-1" />
-    </label>
-    <label class="block">
-      <span class="text-dim text-[11px] uppercase tracking-wider">Zenon node</span>
-      <input v-model="config.zenonUrl" class="w-full bg-panel-2 border border-line rounded px-2 py-1.5 mt-1" />
-    </label>
-    <label class="block">
-      <span class="text-dim text-[11px] uppercase tracking-wider">Swap program</span>
-      <input v-model="config.solProgram" class="w-full bg-panel-2 border border-line rounded px-2 py-1.5 mt-1" />
-    </label>
+    <fieldset :disabled="busy" class="space-y-3 min-w-0">
+      <label class="block">
+        <span class="text-dim text-[11px] uppercase tracking-wider">Solana RPC</span>
+        <input v-model="config.solanaUrl" class="w-full bg-panel-2 border border-line rounded px-2 py-1.5 mt-1" />
+      </label>
+      <label class="block">
+        <span class="text-dim text-[11px] uppercase tracking-wider">Zenon node</span>
+        <input v-model="config.zenonUrl" class="w-full bg-panel-2 border border-line rounded px-2 py-1.5 mt-1" />
+      </label>
+      <label class="block">
+        <span class="text-dim text-[11px] uppercase tracking-wider">Swap program</span>
+        <input v-model="config.solProgram" class="w-full bg-panel-2 border border-line rounded px-2 py-1.5 mt-1" />
+      </label>
 
-    <button class="border border-accent/40 text-accent rounded px-3 py-1.5 hover:bg-accent/10" @click="save">
-      Save
-    </button>
+      <button class="border border-accent/40 text-accent rounded px-3 py-1.5 hover:bg-accent/10" @click="save">
+        Save
+      </button>
+    </fieldset>
+    <p v-if="dirty" class="text-dim text-[12px]">Save to check the new settings.</p>
 
     <p v-if="error" class="text-bad text-[12px]">{{ error }}</p>
 
@@ -80,8 +107,7 @@ defineExpose({ config, check })
       <dd :class="probe.solana?.ok ? 'text-good' : 'text-bad'">
         <template v-if="probe.solana?.ok">
           v{{ probe.solana.version }}
-          <span v-if="probe.solana.program?.ok" class="text-dim">· program deployed</span>
-          <span v-else class="text-bad">· program: {{ probe.solana.program?.error }}</span>
+          <span v-if="!probe.solana.program?.ok" class="text-bad">· {{ probe.solana.program?.error }}</span>
         </template>
         <template v-else>{{ probe.solana?.error }}</template>
       </dd>
@@ -93,5 +119,25 @@ defineExpose({ config, check })
         <template v-else>{{ probe.zenon?.error }}</template>
       </dd>
     </dl>
+    <div v-if="probe?.solana?.program?.ok" class="space-y-1 text-[12px] [overflow-wrap:anywhere]" aria-live="polite">
+      <p :class="{'text-bad': !probe.solana.program.codeMatches}">
+        {{ probe.solana.program.codeMatches ? 'Bytes match the Solzen test build.' : 'Bytes differ from the Solzen test build.' }}
+      </p>
+      <p v-if="probe.solana.program.upgradeable" class="text-bad">Upgrade authority present · {{ probe.solana.program.authority }}</p>
+      <p v-else>No upgrade authority in this snapshot.</p>
+      <p>RPC observation only. No approved release binding.</p>
+      <p>Program · {{ probe.solana.program.address }}</p>
+      <p>Genesis · {{ probe.solana.program.genesis }}</p>
+      <p>Finalized slot · {{ probe.solana.program.slot }}</p>
+      <details>
+        <summary class="cursor-pointer">Loader and program bytes</summary>
+        <p>Loader · {{ probe.solana.program.owner }}</p>
+        <p v-if="probe.solana.program.programData">ProgramData · {{ probe.solana.program.programData }} · deployed at slot {{ probe.solana.program.deploymentSlot }}</p>
+        <p v-else>Legacy loader · diagnostic only</p>
+        <p>Allocated code · {{ probe.solana.program.codeBytes }} bytes</p>
+        <p>SHA-256 · {{ probe.solana.program.codeSha256 }}</p>
+        <p>Test build · {{ probe.solana.program.referenceSha256 }}</p>
+      </details>
+    </div>
   </section>
 </template>

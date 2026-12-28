@@ -21,6 +21,7 @@ import {
 import InfoTip from './InfoTip.vue'
 import {DEFAULT_ESPLORA, NETWORKS, useSettings} from '@/core/composables/useSettings'
 import {useFerry} from '@/core/composables/useFerry'
+import {api, type ProgramObservation} from '@/core/api'
 import type {Network} from '@/core/composables/useSettings'
 import {DEFAULT_RELAYS} from '@/core/nostr'
 import type {Settings} from '@/types'
@@ -62,6 +63,45 @@ const form = ref<Required<Settings>>({
  * that reports itself unreachable and never says why.
  */
 const solNeedsOne = computed(() => !form.value.solRpc.trim() && form.value.network === 'mainnet')
+
+const program = ref<ProgramObservation>()
+const programError = ref('')
+const checking = ref(false)
+let request = 0
+watch(
+  () => [open.value, form.value.network, form.value.solRpc, form.value.solProgram],
+  () => {
+    request++
+    checking.value = false
+    program.value = undefined
+    programError.value = ''
+  },
+  {flush: 'sync'},
+)
+
+async function checkProgram() {
+  const current = ++request
+  program.value = undefined
+  programError.value = ''
+  const solRpc = form.value.solRpc.trim()
+  if (solRpc && !/^https?:\/\//i.test(solRpc)) {
+    programError.value = 'Use an HTTP or HTTPS Solana RPC URL.'
+    return
+  }
+  checking.value = true
+  try {
+    const result = await api.solProgram({
+      network: form.value.network,
+      solRpc,
+      solProgram: form.value.solProgram.trim(),
+    })
+    if (current === request) program.value = result
+  } catch (e) {
+    if (current === request) programError.value = e instanceof Error ? e.message : 'Program check failed.'
+  } finally {
+    if (current === request) checking.value = false
+  }
+}
 
 // Re-sync every time it opens, so a change made in another tab is reflected
 // rather than showing stale fields.
@@ -306,6 +346,32 @@ function onSave() {
             placeholder="the address the program was deployed at"
             class="font-mono"
           />
+          <Button type="button" variant="outline" :disabled="checking" @click="checkProgram">
+            {{ checking ? 'Checking program…' : 'Check Solana program' }}
+          </Button>
+          <div aria-live="polite" class="min-w-0 break-words text-xs">
+            <p v-if="programError" class="text-warning">{{ programError }}</p>
+            <div v-if="program" class="space-y-1 [overflow-wrap:anywhere]">
+              <p :class="{'text-warning': !program.codeMatches}">
+                {{ program.codeMatches ? 'Bytes match the Ferry test build.' : 'Bytes differ from the Ferry test build.' }}
+              </p>
+              <p v-if="program.upgradeable" class="text-warning">Upgrade authority present · {{ program.authority }}</p>
+              <p v-else>No upgrade authority in this snapshot.</p>
+              <p>RPC observation only. No approved release binding.</p>
+              <p>Program · {{ program.address }}</p>
+              <p>Genesis · {{ program.genesis }}</p>
+              <p>Finalized slot · {{ program.slot }}</p>
+              <details>
+                <summary class="cursor-pointer">Loader and program bytes</summary>
+                <p>Loader · {{ program.owner }}</p>
+                <p v-if="program.programData">ProgramData · {{ program.programData }} · deployed at slot {{ program.deploymentSlot }}</p>
+                <p v-else>Legacy loader · diagnostic only</p>
+                <p>Allocated code · {{ program.codeBytes }} bytes</p>
+                <p>SHA-256 · {{ program.codeSha256 }}</p>
+                <p>Test build · {{ program.referenceSha256 }}</p>
+              </details>
+            </div>
+          </div>
         </div>
 
         <div class="grid gap-2">

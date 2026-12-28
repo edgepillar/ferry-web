@@ -45,6 +45,9 @@ leaves it blank with a warning when neither exists — the current state, so **a
 Solana leg is refused until Nodes names a deployment**. It stays a *default*:
 the address is a swap term, so changing it does not move an existing swap.
 
+See [Solana program checks](SOLANA-PROGRAMS.md) for the read-only command,
+reference bytes, authority checks and remaining release requirements.
+
 ## Vercel
 
 Project `ferry-web-v2` (`prj_nFfbg5ior1xmZuL7OAUO7tHlW8Tm`) at

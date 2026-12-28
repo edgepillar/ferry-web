@@ -334,39 +334,21 @@ func (a *API) withOffer(s *Swap) (map[string]any, error) {
 func (a *API) checkNodes(ctx context.Context) (any, error) {
 	out := map[string]any{}
 
-	if v, err := a.m.sol().Version(ctx); err != nil {
-		out["solana"] = map[string]any{"ok": false, "error": err.Error()}
+	cfg := a.m.Config()
+	client := sol.New(cfg.SolanaURL)
+	if v, err := client.Version(ctx); err != nil {
+		out["solana"] = map[string]any{"ok": false, "error": "Could not read the Solana node version."}
 	} else {
-		now, _ := a.m.sol().Now(ctx)
+		now, _ := client.Now(ctx)
 		res := map[string]any{"ok": true, "version": v, "now": now}
-		if genesis, gerr := a.m.sol().GenesisHash(ctx); gerr == nil {
-			res["genesis"] = genesis
-		}
-		if programID, err := sol.ParsePubkey(a.m.cfg.SolProgram); err != nil {
+		if info, err := client.InspectProgram(ctx, cfg.SolProgram); err != nil {
 			res["program"] = map[string]any{"ok": false, "error": err.Error()}
-		} else if info, err := a.m.sol().Program(ctx, programID); err != nil {
-			res["program"] = map[string]any{"ok": false, "error": fmt.Sprintf("%s: %v", programID, err)}
-		} else {
-			// An account that is not executable is not a program. Saying so
-			// here is cheaper than a transaction that fails with a runtime
-			// error naming an address nobody recognises -- and it is now
-			// actually checked, which the comment that used to sit here
-			// claimed and the code did not do.
-			//
-			// Upgradeability is reported beside it because it is the sharper
-			// question and the one this project cannot answer from its source:
-			// an upgradeable program's code, and so the terms of every escrow
-			// already funded under it, can be replaced by whoever holds the
-			// authority named here.
-			res["program"] = map[string]any{
-				"ok":          info.Executable && info.Problem == "",
-				"address":     info.Address,
-				"owner":       info.Owner,
-				"executable":  info.Executable,
-				"upgradeable": info.Upgradeable,
-				"authority":   info.Authority,
-				"problem":     info.Problem,
+			if genesis, gerr := client.GenesisHash(ctx); gerr == nil {
+				res["genesis"] = genesis
 			}
+		} else {
+			res["genesis"] = info.Genesis
+			res["program"] = info
 		}
 		out["solana"] = res
 	}
