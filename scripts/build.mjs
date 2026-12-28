@@ -119,6 +119,9 @@ run(
   [
     'build',
     '-trimpath',
+    // The page versions its assets from the WASM bytes. A commit to an
+    // unrelated project in this repository must not invalidate that cache.
+    '-buildvcs=false',
     '-ldflags',
     `-s -w -X main.BuildEnv=${ferryEnv} -X main.SolanaProgram=${solProgram}`,
     '-o',
