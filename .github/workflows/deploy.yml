@@ -30,8 +30,8 @@ jobs:
             tree: 8006969c24a3959acc5ff248ada0dffe5e15983a
             lock: 2f3cda3f56f49d11caf853b03092174b3189597f79fc0290b1dd0dc0d6fd82a0
           - target: v2
-            source: 99ba3e38a1d591f3c688d7ef243225281425a56e
-            tree: 6fee100d78fa462747725b323044fbfc00c23cf9
+            source: 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
+            tree: 9dac925c792502ca53eb2e1b57a132e42fe57e0e
             lock: 668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -170,7 +170,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: 99ba3e38a1d591f3c688d7ef243225281425a56e
+          ref: 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -179,8 +179,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = 99ba3e38a1d591f3c688d7ef243225281425a56e
-          test "$(git rev-parse HEAD^{tree})" = 6fee100d78fa462747725b323044fbfc00c23cf9
+          test "$(git rev-parse HEAD)" = 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
+          test "$(git rev-parse HEAD^{tree})" = 9dac925c792502ca53eb2e1b57a132e42fe57e0e
           echo "124286ce2fba6deaf520570143b9954e77df1abf0702d6b6359dbc804b0afa6b  solzen/ui/package-lock.json" | sha256sum --check
 
       - name: Set up Go
@@ -356,7 +356,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: edgepillar/ferry-web
-          ref: 99ba3e38a1d591f3c688d7ef243225281425a56e
+          ref: 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -367,8 +367,8 @@ jobs:
 
       - name: Verify source pins
         run: |
-          test "$(git rev-parse HEAD)" = 99ba3e38a1d591f3c688d7ef243225281425a56e
-          test "$(git rev-parse HEAD^{tree})" = 6fee100d78fa462747725b323044fbfc00c23cf9
+          test "$(git rev-parse HEAD)" = 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
+          test "$(git rev-parse HEAD^{tree})" = 9dac925c792502ca53eb2e1b57a132e42fe57e0e
 
       - name: Test both programs with the host toolchain
         env:
@@ -478,7 +478,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: edgepillar/ferry-web
-          ref: 99ba3e38a1d591f3c688d7ef243225281425a56e
+          ref: 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
           persist-credentials: false
           path: patched
           sparse-checkout-cone-mode: false
@@ -489,8 +489,8 @@ jobs:
       - name: Verify patched source
         working-directory: patched
         run: |
-          test "$(git rev-parse HEAD)" = 99ba3e38a1d591f3c688d7ef243225281425a56e
-          test "$(git rev-parse HEAD^{tree})" = 6fee100d78fa462747725b323044fbfc00c23cf9
+          test "$(git rev-parse HEAD)" = 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
+          test "$(git rev-parse HEAD^{tree})" = 9dac925c792502ca53eb2e1b57a132e42fe57e0e
           echo "668821d9f89ba031614c89be7e7ede0180e660b85e40a0932d144fbebb5edfbf  ui/package-lock.json" | sha256sum -c -
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -580,15 +580,19 @@ jobs:
 
   isolated:
     if: inputs.suite == 'isolated'
-    name: Isolated Solana and Zenon validation
+    name: Isolated ${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [pricing, browser, refund-sol, refund-znn]
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 45
     steps:
       - name: Read the pinned application and program sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: edgepillar/ferry-web
-          ref: 99ba3e38a1d591f3c688d7ef243225281425a56e
+          ref: 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -616,8 +620,8 @@ jobs:
       - name: Verify all source pins
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 99ba3e38a1d591f3c688d7ef243225281425a56e
-          test "$(git rev-parse HEAD^{tree})" = 6fee100d78fa462747725b323044fbfc00c23cf9
+          test "$(git rev-parse HEAD)" = 25c86a8f2e3e1e6cccabb6f0cb09910f635d7ad1
+          test "$(git rev-parse HEAD^{tree})" = 9dac925c792502ca53eb2e1b57a132e42fe57e0e
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C node-source rev-parse HEAD)" = ccdbba5e6549245d142faa53acdb5248b87986e1
           test "$(git -C node-source rev-parse HEAD^{tree})" = 1e4257ee9446fc284174c0b7991a7ee71567a897
@@ -653,6 +657,7 @@ jobs:
           mkdir -m 700 "$RUNNER_TEMP/isolated"
           mkdir -p "$RUNNER_TEMP/isolated/fixture/solzen/bin"
           cp -R solzen/ui solzen/wasm "$RUNNER_TEMP/isolated/fixture/solzen/"
+          (cd solzen/wasm && go test -count=1 ./cmd/powpaths && go vet ./cmd/powpaths)
           (cd node-source && go build -trimpath -o "$RUNNER_TEMP/znnd" ./cmd/znnd && go mod verify && git diff --exit-code --quiet)
           sha256sum "$RUNNER_TEMP/znnd"
           (cd "$RUNNER_TEMP/isolated/fixture/solzen/wasm" && go build -o ../bin/devnet-wallet ./cmd/devnet-wallet &&
@@ -732,10 +737,10 @@ jobs:
             ip link set lo up
             for n in 10 11 12 13 14; do ip addr add "172.30.0.$n/32" dev lo; done
             exec setpriv --reuid="$1" --regid="$2" --init-groups env -i \
-              PATH="$3" HOME="$4" RUNNER_TEMP="$5" GOTOOLCHAIN=local GOWORK=off GOPROXY=off \
+              LANE="$7" PATH="$3" HOME="$4" RUNNER_TEMP="$5" GOTOOLCHAIN=local GOWORK=off GOPROXY=off \
               GOFLAGS="-mod=readonly -buildvcs=false" CHROME_PATH="$6" \
               SOLZEN_SHORT_SECONDS=210 SOLZEN_LONG_SECONDS=355 \
               python3 -B driver/.github/qualification/isolated.py
-          ' isolated "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$RUNNER_TEMP" "$(command -v google-chrome)"
+          ' isolated "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$RUNNER_TEMP" "$(command -v google-chrome)" "${{ matrix.lane }}"
           git diff --quiet
           git -C node-source diff --quiet

@@ -108,14 +108,23 @@ def run_case(label, args, marker="all checks passed", limit=540):
     raw = log.read_text(errors="replace")
     checks = len(re.findall(r"(?m)^ *ok +", raw))
     failures = len(re.findall(r"(?m)^ *FAIL +", raw))
+    if label.endswith("-plasma"):
+        for base, target, work in re.findall(r"available=0 base=(\d+) target=(\d+) difficulty=(\d+)", raw):
+            report("unlock", label, "base", int(base), "target", int(target), "work", int(work))
     if p.returncode or marker not in raw or failures or "skipping the chain-backed" in raw:
         report("failed", label, p.returncode, "checks", checks, "failures", failures,
                "steps", raw.count("==="), "category", classify(raw[-2200:]))
         # Report line numbers in known source files without printing parameters.
         for script, line in re.findall(r"/(ui-test|program-test|swap-test|timeout-test|smoke|check-programs)\.mjs:(\d+)", raw)[-4:]:
             report("source", script, int(line))
+        if label.endswith("-plasma"):
+            for index, state in enumerate(re.findall(r"(?m)^(ok  |FAIL) ", raw), 1):
+                if state == "FAIL":
+                    report("plasma-check", index)
         raise RuntimeError("case failed")
     if label == "program-state":
+        checks = raw.count("\n") - 1
+        require(checks == 2)
         for name, count, peak in re.findall(r"^(ferry|solzen) (\d+) (\d+)$", raw, re.M):
             report("verified-program", name, "transactions", int(count), "peak-units", int(peak))
     else:
@@ -194,6 +203,7 @@ def qualify():
     report("isolated", "loopback-only")
     require(not (WORK / "solzen/program/target").exists())
     (WORK / "solzen/program/target/deploy").mkdir(parents=True)
+    (WORK / "solzen/docs").mkdir()
     STAGE = "test-build"
     with (PRIVATE / "build.log").open("xb") as log:
         sp.run(["node", "--input-type=module", "-e", """
@@ -211,24 +221,31 @@ def qualify():
     launch_nodes()
     launch_validator()
     pricing(False)
-    for name in ("ferry", "solzen"):
-        target.write_bytes((PRIVATE / (name + ".json")).read_bytes())
-        run_case(name + "-program", ["node", "scripts/program-test.mjs"], limit=180)
-    run_case("program-state", ["node", "check-programs.mjs"], marker="programs verified")
-    run_case("bridge", ["node", "scripts/smoke.mjs"])
-    run_case("classic-plasma", ["node", "scripts/plasma-test.mjs"], "both paths behave as documented")
+    lane = os.environ["LANE"]
+    require(lane in ("pricing", "browser", "refund-sol", "refund-znn"))
+    if lane == "pricing":
+        for name in ("ferry", "solzen"):
+            target.write_bytes((PRIVATE / (name + ".json")).read_bytes())
+            run_case(name + "-program", ["node", "scripts/program-test.mjs"], limit=180)
+        run_case("program-state", ["node", "check-programs.mjs"], marker="programs verified")
+        run_case("bridge", ["node", "scripts/smoke.mjs"])
+        run_case("classic-plasma", ["node", "scripts/plasma-test.mjs"], "both paths behave as documented")
     pricing(True)
-    run_case("dynamic-plasma", ["node", "scripts/plasma-test.mjs"], "both paths behave as documented")
-    start("site", ["python3", "-m", "http.server", "5188", "--bind", "127.0.0.1"], UI / "dist")
-    wait_for(lambda: urlopen("http://127.0.0.1:5188/", timeout=2).status == 200, 15)
-    for direction in ("sol2znn", "znn2sol"):
-        run_case("swap-" + direction, ["node", "scripts/swap-test.mjs", direction], limit=720)
-    for direction, options in (("sol2znn", []), ("znn2sol", ["--phantom"])):
-        run_case("browser-" + direction, ["node", "scripts/ui-test.mjs", direction, *options], limit=600)
-    for mode in ("abandon", "mismatch", "sol2znn", "znn2sol"):
-        run_case("recover-" + mode, ["node", "scripts/timeout-test.mjs", mode], limit=720)
+    if lane == "pricing":
+        run_case("dynamic-plasma", ["node", "scripts/plasma-test.mjs"], "both paths behave as documented")
+        for direction in ("sol2znn", "znn2sol"):
+            run_case("swap-" + direction, ["node", "scripts/swap-test.mjs", direction], limit=720)
+    elif lane == "browser":
+        start("site", ["python3", "-m", "http.server", "5188", "--bind", "127.0.0.1"], UI / "dist")
+        wait_for(lambda: urlopen("http://127.0.0.1:5188/", timeout=2).status == 200, 15)
+        for direction, options in (("sol2znn", []), ("znn2sol", ["--phantom"])):
+            run_case("browser-" + direction, ["node", "scripts/ui-test.mjs", direction, *options], limit=600)
+    else:
+        cases = ("abandon", "sol2znn") if lane == "refund-sol" else ("mismatch", "znn2sol")
+        for mode in cases:
+            run_case("recover-" + mode, ["node", "scripts/timeout-test.mjs", mode], limit=720)
     require(all(p.poll() is None for p in PROCESSES.values()))
-    report("finished", "all-isolated-checks", "height", tip()["height"])
+    report("finished", lane, "height", tip()["height"])
 
 
 if __name__ == "__main__":
