@@ -393,16 +393,31 @@ jobs:
               cd "$work"
               test -z "$(git status --porcelain)"
               rev="$(git rev-parse HEAD)"
-              node solzen/ui/scripts/build-wasm.mjs --out-dir "$RUNNER_TEMP/$work"
+              script=solzen/ui/scripts/build-wasm.mjs
+              node "$script" --out-dir "$RUNNER_TEMP/$work-pristine"
+              clean="$RUNNER_TEMP/$work-pristine/solzen.wasm"
+              grep -aqF "vcs.revision=$rev" "$clean"
+              grep -aqF 'vcs.modified=false' "$clean"
+              GOFLAGS=-buildvcs=false node "$script" --out-dir "$RUNNER_TEMP/$work-pristine-clean"
+              test -z "$(git status --porcelain)"
+              # The original CI job had an untracked compatibility checkout.
+              # Isolate that state with one generated marker and no source edits.
+              mkdir prior-modules
+              printf '%s\n' test > prior-modules/input
+              test "$(git status --porcelain)" = '?? prior-modules/'
+              node "$script" --out-dir "$RUNNER_TEMP/$work"
               file="$RUNNER_TEMP/$work/solzen.wasm"
               grep -aqF "vcs.revision=$rev" "$file"
+              grep -aqF 'vcs.modified=true' "$file"
               grep -aoE 'vcs[.](revision=[0-9a-f]{40}|time=[0-9T:Z-]+|modified=(true|false))' "$file" | sort -u
-              GOFLAGS=-buildvcs=false node solzen/ui/scripts/build-wasm.mjs --out-dir "$RUNNER_TEMP/$work-clean"
+              GOFLAGS=-buildvcs=false node "$script" --out-dir "$RUNNER_TEMP/$work-clean"
               for out in solzen.wasm wasm_exec.js
               do
+                cmp "$RUNNER_TEMP/$work-pristine-clean/$out" "$RUNNER_TEMP/$work-clean/$out"
                 cmp "$RUNNER_TEMP/$work-clean/$out" "$GITHUB_WORKSPACE/solzen/ui/dist/$out"
               done
-              test -z "$(git status --porcelain)"
+              test "$(git status --porcelain)" = '?? prior-modules/'
+              git diff --exit-code --quiet
             )
           done
           if grep -aqF 'vcs.revision=' solzen/ui/dist/solzen.wasm; then exit 1; fi
